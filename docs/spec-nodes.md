@@ -51,12 +51,13 @@ Probe (one fixed remote command): `uname -sm`, `command -v bun`, `test -x ~/.bun
 |---|---|
 | Bun found, major.minor equals the controller's `Bun.version` | go to `ensure` |
 | Bun missing, or older major.minor | install (below) |
-| `curl` or `unzip` missing | stop, status `error`: "install curl and unzip on <host>" (needs sudo; we never run sudo) |
+| `curl` missing, or `unzip` missing (and no BusyBox `unzip`) | stop, status `error`: "install curl and unzip on <host>" (needs sudo; we never run sudo) |
 | OS not Linux/macOS, or arch not x64/arm64 | stop, status `error: unsupported` |
 
 Install Bun:
 - Command: `curl -fsSL https://bun.sh/install | bash -s "bun-v<controller Bun.version>"` (official script, version pinned to the controller's so both ends match).
-- Lands in `~/.bun/bin/bun` (script default, `BUN_INSTALL` unset). The script may add `~/.bun/bin` to the shell rc; we do not rely on that.
+- Lands in `~/.bun/bin/bun` (script default, `BUN_INSTALL` unset). The script is run with `SHELL=/bin/sh` so it does not edit the user's shell rc (found on a real machine: it appended to `~/.bashrc`); we never rely on PATH.
+- `unzip` missing but BusyBox has an `unzip` applet: the script runs with a temporary `unzip` link to BusyBox first on PATH (inside the lock dir, removed after). Found on a real machine without sudo.
 - Found afterwards by the fixed lookup in section 1 (`bun`, else `~/.bun/bin/bun`), so no PATH change is needed.
 - One install at a time per worker host: `mkdir ~/.bun-sf-install.lock` as the lock (removed when done; stale after 10 min).
 - Timeout 5 min; then status `error` with the last 20 lines of output.
@@ -118,7 +119,7 @@ What pairing adds on top of SSH: see the threats table in section 11.
 | Browser token | per run (existing) | per run (existing) |
 | Controller db | `~/.local/state/software-factory/main/controller.db` | `~/.local/state/software-factory/<id>/controller.db` |
 | Worker db | `~/.local/state/software-factory/main/worker.db` | `~/.local/state/software-factory/<id>/worker.db` |
-| SSH control sockets | `$XDG_RUNTIME_DIR/software-factory/<id>/ssh/%C` (short path, 108-byte limit), else state dir | same |
+| SSH control sockets | `$XDG_RUNTIME_DIR/software-factory/<id>/ssh/c<12 hex of sha256(target:port)>` (short fixed name: ssh's `%C` plus its 17-char bind suffix overflowed the 108-byte limit), else state dir | same |
 | Worker socket | `$XDG_RUNTIME_DIR/software-factory/<id>/worker.sock`, else state dir | same |
 | Worker code | installed package | `~/.cache/software-factory/dev/<id>/code/` |
 

@@ -22,6 +22,7 @@ for C in "$(command -v bun 2>/dev/null)" "$HOME/.bun/bin/bun"; do
 done
 if [ -n "$B" ]; then echo "SF-BUN $B"; echo "SF-BUNVERSION $BV"; fi
 for T in curl unzip rsync; do if command -v $T >/dev/null 2>&1; then echo "SF-HAS $T"; fi; done
+if ! command -v unzip >/dev/null 2>&1 && command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx unzip; then echo "SF-HAS busybox-unzip"; fi
 true
 `;
 
@@ -65,16 +66,23 @@ export function bunMatches(found: Probe): boolean {
  * never sudo). One install per host at a time; progress lines go to `onLine`. Returns a fresh probe.
  */
 export async function installBun(transport: Transport, host: string, found: Probe, onLine: (line: string) => void): Promise<Probe> {
-  if (!found.has.has("curl") || !found.has.has("unzip")) {
+  const busyboxUnzip = !found.has.has("unzip") && found.has.has("busybox-unzip");
+  if (!found.has.has("curl") || (!found.has.has("unzip") && !busyboxUnzip)) {
     throw new Error(`Bun is missing on ${host}. Install curl and unzip on ${host} (this needs sudo, which this tool never runs), then retry.`);
   }
   const lock = `${found.home}/.bun-sf-install.lock`;
+  // Bun's install script needs `unzip`. Where only BusyBox has it, a temporary `unzip` link to BusyBox is put first on PATH for the script (removed after).
   const script = `
 LOCK=${shq(lock)}
-find "$LOCK" -maxdepth 0 -mmin +10 -exec rmdir {} \\; 2>/dev/null
+find "$LOCK" -maxdepth 0 -mmin +10 -exec rm -rf {} \\; 2>/dev/null
 if ! mkdir "$LOCK" 2>/dev/null; then echo "another Bun install is running on this machine" >&2; exit 75; fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
-curl -fsSL https://bun.sh/install | bash -s ${shq(`bun-v${Bun.version}`)}
+trap 'rm -rf "$LOCK"' EXIT
+${
+  busyboxUnzip
+    ? `mkdir "$LOCK/bin" && ln -s "$(command -v busybox)" "$LOCK/bin/unzip" && PATH="$LOCK/bin:$PATH"; export PATH`
+    : ""
+}
+curl -fsSL https://bun.sh/install | SHELL=/bin/sh bash -s ${shq(`bun-v${Bun.version}`)}
 `;
   const result = await transport.run(script, { timeoutMs: INSTALL_TIMEOUT_MS, onLine });
   if (result.code !== 0) {

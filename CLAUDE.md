@@ -93,9 +93,9 @@ Everything the browser sends is validated in `server.ts` `onMessage` (message sh
 ## Dev across machines
 
 Hot reload on a remote machine (checked with a real second machine, see spec section 6). From a fresh worktree:
-- One time per user: put the machine's SSH target (an alias from `~/.ssh/config` works) in `~/.config/software-factory/dev-workers`, one per line, `#` comments (`dev-list.ts`).
+- One time per user: `software-factory add <target> --dev` (an SSH alias from `~/.ssh/config` works; or "Add worker" in a dev instance's browser app). It also writes the target once to `~/.config/software-factory/dev-workers` (0600, folder 0700; `dev-list.ts`). `remove <name> --dev` (or Remove in a dev instance) takes it off. Normal-mode add/remove never touch the list. Hand edits to the file (one target per line, `#` comments) still work.
 - In the worktree: `bun install`, then `bun run dev -- --no-open`. Every target in the list is added to this worktree's instance, copied (rsync, tar fallback), paired and started by itself; Bun is installed on the machine when missing.
-- Without the list: `software-factory add <target> --dev` once per worktree (or "Add worker" in the browser app). `workers --dev` / `remove <name> --dev` use the running dev controller.
+- `workers --dev` / `remove <name> --dev` use the running dev controller.
 - Edits: worker code restarts the remote worker only; `src/web` hot updates the open page only; controller code restarts the controller (page reloads, machines reconnect without a code, nothing is re-installed); `src/shared`, `package.json` and `bun.lock` restart everything and install dependencies on the machine when the hash changed. A syntax error shows as "Error ... retrying" with the line in the worker's page and heals on the next save.
 - Keep `main.ts` free of static imports of controller modules (`registry`, `server`, ...): the workers run from the same entry file under `bun --watch`, and every module it loads restarts them.
 - Ctrl+C on the supervisor stops the local and the remote dev worker. What stays on the machine, per instance: `~/.cache/software-factory/dev/<id>` (code, ~1 MB-17 MB), `~/.local/state/software-factory/<id>/worker.db`, `$XDG_RUNTIME_DIR/software-factory/<id>/worker.log`. A later `ensure` (any instance) deletes the ones idle for 7 days.
@@ -103,7 +103,7 @@ Hot reload on a remote machine (checked with a real second machine, see spec sec
 
 Manual steps (not automatic):
 - SSH key or agent login to the machine, and its host key accepted once (`ssh <target>` in a terminal). Passwords are never used.
-- Writing the `dev-workers` list once (or `add <target> --dev` per worktree). `remove` in a worktree is undone by the list on the next start: delete the line.
+- Adding the machine once with `add <target> --dev` (it writes the `dev-workers` list). Remove it with `remove <target> --dev`.
 - `curl` and `unzip` (or BusyBox `unzip`) on the machine when Bun is not installed there; only a person with sudo can add them.
 - Viewing the app from another machine: run the printed `ssh -N -L <port>:127.0.0.1:<port>` yourself, and open the link there.
 - `remove` leaves that machine's dev worker running until its 10 minute idle exit.

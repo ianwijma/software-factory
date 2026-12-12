@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
 import { workerMethods, type WorkerMethodName } from "../../shared/worker-protocol.ts";
-import { readDevWorkerTargets } from "./dev-list.ts";
+import { addDevWorkerTarget, readDevWorkerTargets, removeDevWorkerTarget } from "./dev-list.ts";
 import { watchCode } from "./dev-watch.ts";
 import { Link } from "./link.ts";
 import { LocalTransport } from "./local.ts";
@@ -212,6 +212,8 @@ export class WorkerRegistry {
     this.db
       .query("INSERT INTO workers (id, name, ssh_target, ssh_port, kind, added_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, target, port ?? null, this.devFake(target)?.kind ?? (this.dev ? "managed" : "installed"), Date.now());
+    // Dev: the machine goes on the shared dev-workers list, so every new worktree connects it by itself.
+    if (this.dev && port === undefined && !this.devFake(target)) addDevWorkerTarget(target);
     this.startLink(id);
     this.onChange();
     return this.list().find((worker) => worker.id === id)!;
@@ -226,6 +228,7 @@ export class WorkerRegistry {
     const link = this.links.get(id);
     this.links.delete(id);
     this.db.query("DELETE FROM workers WHERE id = ?").run(id);
+    if (this.dev && row.ssh_port === null && row.ssh_target) removeDevWorkerTarget(row.ssh_target);
     this.statuses.delete(id);
     this.onChange();
     // Wait (briefly) for the ssh master to close, so a console command that exits right after leaves nothing behind.

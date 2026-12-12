@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import type { WorkerInfo } from "../shared/protocol.ts";
 import { NewerDbError } from "./db.ts";
 import { controlRequest, controllerRunning } from "./control.ts";
+import { addDevWorkerTarget } from "./nodes/dev-list.ts";
 import { WorkerRegistry } from "./nodes/registry.ts";
 import { openControllerDb } from "./schema.ts";
 import { ensureStateDir, instanceId } from "./state.ts";
@@ -110,6 +111,7 @@ async function add(api: Api, target: string, name: string | undefined, codeOptio
   let worker = find(await api.list(), target);
   if (worker && worker.sshTarget !== target) throw new Fail(`"${target}" is the name of another worker (${worker.sshTarget}); use its ssh target or another name.`);
   if (worker) {
+    if (dev && worker.sshPort === null) addDevWorkerTarget(target); // already known to this instance: still belongs on the shared list
     console.log(`${worker.name} is already in the list (${worker.status}${worker.paired ? ", paired" : ""}).`);
     await api.connect(worker);
     if (worker.status === "error" || worker.status === "offline") await Bun.sleep(1000); // let the new attempt replace the old status

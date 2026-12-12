@@ -1,0 +1,113 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f6f7f9, #0f1115);
+  --surface: light-dark(#ffffff, #181b21);
+  --border: light-dark(#d9dde3, #2b303a);
+  --text: light-dark(#14171c, #e8eaee);
+  --muted: light-dark(#5b6472, #9aa3b2);
+  --accent: light-dark(#2f5fd0, #8fb0ff);
+  --accent-text: light-dark(#ffffff, #0f1115);
+  --ok: light-dark(#1a7f43, #4ad07f);
+  --warn: light-dark(#a15c00, #f0b04a);
+  --bad: light-dark(#b3261e, #ff7a70);
+
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.card {
+  width: min(100%, 460px);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 1.25rem;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-weight: 600;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.status[data-status="connected"] .dot {
+  background: var(--ok);
+}
+
+.status[data-status="unauthorized"] .dot,
+.status[data-status="no-token"] .dot {
+  background: var(--bad);
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0 0 20px;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}

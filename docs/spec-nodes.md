@@ -109,7 +109,9 @@ What pairing adds on top of SSH: see the threats table in section 11.
 - Code location on the worker: `~/.cache/software-factory/dev/<instance>/code/`.
 - Copy: `rsync -az --delete --exclude .git --exclude node_modules --exclude dist -e "ssh -S <ctl>" <worktree>/ <target>:<codeDir>/`.
 - Fallback if rsync is missing (either side): `tar -cz` piped to `ssh -S <ctl> -- <target> <fixed extract cmd>` into `code.new`, then swap with `code`.
-- Trigger: `fs.watch` on `src/`, `package.json`, `bun.lock`; debounce 300 ms; full rsync (it diffs itself). Also on every link (re)connect, before `ensure`.
+- Trigger: `fs.watch` on `src/` and on the project folder (filtered to `package.json`, `bun.lock`: a watch on the file itself ends when an editor replaces it); debounce 300 ms; full rsync (it diffs itself; `--checksum`, because the default size+mtime check skips an edit saved twice in one second). Also on every link (re)connect, before `ensure`. A trigger while the link waits out a backoff skips the wait (a fixed syntax error recovers at once).
+- Dev machine list: `~/.config/software-factory/dev-workers` (one SSH target per line, `#` comments). A dev controller adds every listed target that its instance lacks, so a new worktree needs no `add --dev`.
+- `main.ts` loads the controller modules lazily: the worker runs from the same entry under `bun --watch`, and each module it loads restarts it.
 - Deps: if the hash of `package.json` + `bun.lock` changed since last sync, run `bun install --frozen-lockfile` in the code dir before restart.
 - Start: `ensure --dev` runs `bun --watch src/cli/main.ts worker serve --instance <id>`. Synced files trigger the restart; the controller link reconnects; new `instance` in `ready` means "restarted".
 - Auto-pair: the controller makes the secret and sends it on `ensure --adopt`'s stdin (never argv). `ensure` upserts the `controllers` row with `how = 'ssh'`. Sound because anyone able to run commands as that user over SSH could write that db anyway.

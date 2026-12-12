@@ -66,7 +66,7 @@ Do these in order, without being asked:
 | `worker-socket.ts` | Socket client, handshake, Zod checks of worker messages |
 | `ssh.ts`, `local.ts`, `transport.ts` | Transports `ssh` and `local` behind one interface |
 | `install.ts` | Installs Bun on a worker when missing |
-| `sync.ts`, `dev-watch.ts` | Copy code to a worker; watch `src` for dev sync |
+| `sync.ts`, `dev-watch.ts`, `dev-list.ts` | Copy code to a worker; watch `src`, `package.json`, `bun.lock` for dev sync; the user's list of dev machines |
 | `ssh-config.ts` | Read-only host suggestions from `~/.ssh/config` |
 
 - `src/cli/worker` (worker side): `serve.ts` daemon, `ensure.ts` start/health check, `pair.ts` pairing code UI, `controllers.ts` controllers/unpair, `auth.ts` HMAC + code hash, `handlers.ts` methods, `sweep.ts` old dev folders, `main.ts` subcommands.
@@ -89,6 +89,25 @@ Add a worker method:
 Add an event: add its data schema to `events` in `protocol.ts`, push it with `server.broadcast`, and handle it in `Connection.receive` in `connection.ts`.
 
 Everything the browser sends is validated in `server.ts` `onMessage` (message shape, then params); the browser does not validate server messages.
+
+## Dev across machines
+
+Hot reload on a remote machine (checked with a real second machine, see spec section 6). From a fresh worktree:
+- One time per user: put the machine's SSH target (an alias from `~/.ssh/config` works) in `~/.config/software-factory/dev-workers`, one per line, `#` comments (`dev-list.ts`).
+- In the worktree: `bun install`, then `bun run dev -- --no-open`. Every target in the list is added to this worktree's instance, copied (rsync, tar fallback), paired and started by itself; Bun is installed on the machine when missing.
+- Without the list: `software-factory add <target> --dev` once per worktree (or "Add worker" in the browser app). `workers --dev` / `remove <name> --dev` use the running dev controller.
+- Edits: worker code restarts the remote worker only; `src/web` hot updates the open page only; controller code restarts the controller (page reloads, machines reconnect without a code, nothing is re-installed); `src/shared`, `package.json` and `bun.lock` restart everything and install dependencies on the machine when the hash changed. A syntax error shows as "Error ... retrying" with the line in the worker's page and heals on the next save.
+- Keep `main.ts` free of static imports of controller modules (`registry`, `server`, ...): the workers run from the same entry file under `bun --watch`, and every module it loads restarts them.
+- Ctrl+C on the supervisor stops the local and the remote dev worker. What stays on the machine, per instance: `~/.cache/software-factory/dev/<id>` (code, ~1 MB-17 MB), `~/.local/state/software-factory/<id>/worker.db`, `$XDG_RUNTIME_DIR/software-factory/<id>/worker.log`. A later `ensure` (any instance) deletes the ones idle for 7 days.
+- Measured (dev box under load average 30-50): save to visible on the remote page, median 3.5 s (best 1.9 s; 3 of 10 runs took 15-37 s while the dev box was starved); controller edit to reconnected 2.7 s; fresh worktree to connected remote worker 1 s (11 s when Bun packages must be installed there first); Ctrl+C to nothing left about 8 s.
+
+Manual steps (not automatic):
+- SSH key or agent login to the machine, and its host key accepted once (`ssh <target>` in a terminal). Passwords are never used.
+- Writing the `dev-workers` list once (or `add <target> --dev` per worktree). `remove` in a worktree is undone by the list on the next start: delete the line.
+- `curl` and `unzip` (or BusyBox `unzip`) on the machine when Bun is not installed there; only a person with sudo can add them.
+- Viewing the app from another machine: run the printed `ssh -N -L <port>:127.0.0.1:<port>` yourself, and open the link there.
+- `remove` leaves that machine's dev worker running until its 10 minute idle exit.
+- After a controller or shared edit the page reloads and returns to the worker list.
 
 ## Security invariants (do not break)
 

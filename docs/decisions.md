@@ -23,3 +23,6 @@ Append only. Newest at the bottom.
 | 19 | 2026-12-12 | Other machines are optional. The tool must work fully on one machine, with hot reload. Lead's choice of how: the controller always has a built-in local worker that uses the same code path as remote workers, without SSH or pairing. | `docs/spec-nodes.md` |
 | 6 | 2026-12-12 | No tests by default; only end-to-end tests are allowed. The existing server and opener tests were deleted. | `CLAUDE.md` |
 | 5 | 2026-12-12 | Request validation: everything the browser sends is checked at runtime with Zod schemas in the shared protocol file; types are derived from the schemas. | `src/shared/protocol.ts`, `src/cli/server.ts` |
+| 20 | 2026-12-12 | An installed worker gets the tool the same way as a dev worker: the controller copies its own code over SSH (and installs Bun when missing). No separate installer. Lead's choice. | `docs/spec-nodes.md` |
+| 21 | 2026-12-12 | Local worker: runs commands with `sh -c` and reaches its Unix socket through an in-process loopback proxy, so everything after the transport is the remote code path. Auto-paired like a dev worker. Lead's choice. | `docs/spec-nodes.md` |
+| 22 | 2026-12-12 | Worker wire protocol in its own file `src/shared/worker-protocol.ts`. Lead's choice. | `docs/spec-nodes.md` |

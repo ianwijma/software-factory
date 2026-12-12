@@ -19,7 +19,7 @@ Long-lived on a worker: exactly one `worker serve` per instance id. It keeps run
 
 | | Installed worker | Dev worker |
 |---|---|---|
-| Code | `software-factory` on the worker (see open question 1) | Copied by the controller to the worker per instance |
+| Code | Copied by the controller to `~/.local/share/software-factory/<version>/` (section 13) | Copied by the controller to the worker per instance |
 | Instance id | `main` | `dev-<hash>` (section 6) |
 | Started by | controller via `ensure`, on demand (decision 16) | controller via `ensure`, run as `bun --watch` |
 | Paired by | code (`pair`) | automatically over SSH (decision 15, section 5) |
@@ -226,9 +226,9 @@ Each step runs and shows something. Files are new unless marked (edit).
 |---|---|---|---|---|
 | 1 | Groundwork: extract dispatcher, instance id, state dirs, atomic 0600 JSON | `src/cli/rpc.ts`, `src/cli/state.ts`, `server.ts` (edit), `protocol.ts` (edit) | app works as before | - |
 | 1b | SQLite: `openDb`, pragmas, perms, migrations, both schemas (section 8). Drop the step-1 JSON helper if nothing uses it | `src/cli/db.ts`, `src/cli/schema.ts` | db files appear with 0600 | - |
-| 2 | Worker daemon: `worker serve/ensure/stop`, socket WS, hello/auth/ready, `system.info` | `src/cli/worker/{main,serve,ensure,auth,handlers}.ts`, `main.ts` (edit) | `worker ensure` prints `SF-ENSURE ...` | with 3 |
+| 2 | Worker daemon: `worker serve/ensure/stop`, `ensure --adopt`, socket WS, hello/auth/ready, `system.info` | `src/cli/worker/{main,serve,ensure,auth,handlers}.ts`, `src/shared/worker-protocol.ts`, `main.ts` (edit) | `worker ensure` prints `SF-ENSURE ...` | with 3 |
 | 3 | Browser UI shell: list, add form, detail; `workers.list/add/remove` on `controller.db` (no SSH yet) | `src/cli/nodes/registry.ts`, `handlers.ts` (edit), `src/web/{Workers,AddWorker,WorkerDetail}.tsx`, `App.tsx` (edit), `connection.ts` (edit) | add/remove workers, status "offline" | with 2 |
-| 4 | SSH link: master, probe, Bun install, ensure, tunnel, WS client, backoff, `workers.status` event | `src/cli/nodes/{ssh,link,install}.ts`, `registry.ts` (edit) | target `localhost`: status reaches "needs pairing"; with `~/.bun` moved away, "installing Bun" first | - |
+| 4 | Link: transports (local, ssh), master, probe, Bun install, code copy for installed (section 13), ensure, tunnel, WS client, backoff, `workers.status` event; local worker | `src/cli/nodes/{transport,local,ssh,link,install}.ts`, `registry.ts` (edit) | local worker "connected"; ssh target `localhost` reaches "needs pairing" (or shows ssh's error) | - |
 | 5 | Pairing: `pair` command, pair message, `workers.pair`, Pair screen | `worker/pair.ts`, `worker/auth.ts` (edit), `link.ts` (edit), `src/web/PairDialog.tsx` | type code, status "connected" | - |
 | 6 | Proof call: `workers.call`, result validation, system info card | `registry.ts`, `connection.ts`, `WorkerDetail.tsx` (edits) | hostname, OS, uptime shown | - |
 | 7a | Unpair both ways, `controllers` / `unpair` commands | `worker/main.ts`, `handlers.ts`, `WorkerDetail.tsx` (edits) | Remove button unpairs | with 7b, 7c |
@@ -263,6 +263,34 @@ New invariants for CLAUDE.md:
 | ssh option or shell injection | Target regex, `--`, fixed remote commands |
 | Leaked dev processes / folders | Idle exit 10 min, 7-day sweep |
 
+## 12. Local worker (decision 19)
+
+- The controller always has one built-in worker, `kind: "local"`, id `local`, name = hostname, listed first. It cannot be removed.
+- Same code path as remote workers from the WS client on: `worker ensure --adopt` (secret on stdin), worker daemon on its Unix socket, loopback port to the socket, `hello/auth/ready`, `workers.call`. Only the transport differs:
+
+| Transport | Runs remote commands with | Loopback port to the worker socket | Code |
+|---|---|---|---|
+| `ssh` | `ssh -S <ctl> -- <target> <cmd>` | `ssh -O forward -L` | synced (section 6 / below) |
+| `local` | `sh -c <cmd>` locally, same fixed strings | in-process `Bun.listen` -> `Bun.connect({unix})` proxy | the controller's own checkout |
+
+- No SSH, no probe, no install, no pairing code: the controller makes the secret and auto-pairs through `ensure --adopt` stdin (`how = 'ssh'` row; local exec is the same trust as SSH exec).
+- Worker instance id = the controller's instance id (files differ: `worker.db` vs `controller.db`).
+- In `--dev` the local worker runs `bun --watch src/cli/main.ts worker serve` from the worktree: hot reload on one machine. The controller child restarting does not stop it; the link reconnects.
+- Schema change (migration 1, not yet shipped): `kind IN ('local','installed','managed')`, `ssh_target` nullable with `CHECK ((kind = 'local') = (ssh_target IS NULL))`, `CREATE UNIQUE INDEX workers_one_local ON workers (kind) WHERE kind = 'local'`. The row is inserted on first open.
+
+## 13. Installed worker code (open question 1, decided by the lead)
+
+The controller copies its own code to the worker over SSH, the same way as dev sync (section 6): rsync (tar fallback) of the checkout without `.git`, `node_modules`, `dist`, into `~/.local/share/software-factory/<version>/`, then `bun install --frozen-lockfile --production` there. Bun is installed first when missing (section 3). Started as `bun <codeDir>/src/cli/main.ts worker ensure` (no `--watch`). No separate installer. Copy skipped when `<codeDir>/.complete` exists.
+
+## 14. Implementation contract (lead)
+
+- Worker wire protocol lives in `src/shared/worker-protocol.ts` (not `protocol.ts`): `workerMethods`, `workerEvents`, handshake schemas. Nonces 32 random bytes, base64url. Proofs: hex HMAC-SHA256. Secret in `paired`: base64url.
+- Messages worker -> controller: `hello {workerId, workerName, nonceW, version}`, `paired {workerId, workerName, secret}`, `pairError {error, triesLeft}`, `ready {instance, startedAt, proof}`, `response`, `event`. Controller -> worker: `pair {code, controllerId, controllerName}`, `auth {controllerId, nonceC, proof}`, `request`.
+- After `paired` the controller sends `auth` on the same socket. A worker closes sockets that are not authed after 30 s (4408), and with 4401 on wrong proof or unknown controller.
+- At `needs pairing` the link keeps the SSH master and tunnel but closes the WS. `workers.pair` opens a new WS and sends `pair`.
+- Worker close codes reuse `close-codes.ts`.
+- Remote/local command runner interface (`nodes/transport.ts`): `run(cmd: string, stdin?: string): Promise<{code, stdout, stderr}>`, `forward(socketPath): Promise<port>`, `close()`. `ssh.ts` and `local.ts` implement it.
+
 ## Open questions
 
-1. How `software-factory` itself gets onto an installed worker (decision 18 covers Bun): **controller copies its own build (`bun build` bundle) to `~/.local/share/software-factory/<version>/` over SSH, like dev sync** (rec) / `bun add -g <npm package>` (needs a published package) / user installs it. No registry needed, versions always match.
+1. ~~How `software-factory` gets onto an installed worker~~: decided, section 13.

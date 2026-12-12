@@ -10,6 +10,7 @@ It is the base the rest of the tool is built on.
 - Spend the effort on working features. Shipping fast comes first; tests must not slow it down.
 - Default: write no tests at all. Skipping tests is the preferred outcome.
 - Never write unit or component tests. If a test is really needed, it must be an end-to-end test that exercises the whole thing (CLI + server + browser app). That is the only kind allowed.
+- Keep CI fast. If a CI run takes more than about 10 minutes, tell the user and suggest how to make it faster.
 
 ## Finishing a task
 

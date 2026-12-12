@@ -26,11 +26,9 @@ Do these in order, without being asked:
 | `bun run dev` | CLI with `--dev`: Vite hot reload in front of the CLI server |
 | `bun run build` | `vite build` into `dist/web` (required before `start`) |
 | `bun run start` | Run the CLI against `dist/web` |
-| `bun test` | All tests |
 | `bun run typecheck` | `tsc --noEmit` |
 
-- One file: `bun test src/cli/server.test.ts`
-- One test by name: `bun test src/cli/server.test.ts -t "<name>"`
+- There are no tests (see Priorities).
 - CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port), `-h/--help`
 
 ## Architecture

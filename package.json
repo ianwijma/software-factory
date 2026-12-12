@@ -10,7 +10,6 @@
     "dev": "bun src/cli/main.ts --dev",
     "build": "vite build",
     "start": "bun src/cli/main.ts",
-    "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

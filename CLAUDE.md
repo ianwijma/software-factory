@@ -11,6 +11,14 @@ It is the base the rest of the tool is built on.
 - Default: write no tests at all. Skipping tests is the preferred outcome.
 - Never write unit or component tests. If a test is really needed, it must be an end-to-end test that exercises the whole thing (CLI + server + browser app). That is the only kind allowed.
 
+## Finishing a task
+
+Do these in order, without being asked:
+
+1. Commit and push the changes to the branch we are on. No need to ask first.
+2. Ask the user every open question and every decision that still needs confirming (question modal, one per item). The task is not done until these are answered.
+3. End with a list of all PRs for the work, each with its link.
+
 ## Commands
 
 | Command | Does |

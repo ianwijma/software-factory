@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../state.ts";
@@ -36,7 +36,8 @@ export class SshTransport implements Transport {
     instance: string,
   ) {
     this.dir = controlDir(instance);
-    this.ctl = join(this.dir, "%C");
+    // Not ssh's `%C` (40 hex): ssh adds a 17-character temporary suffix while binding, and `%C` overflowed the 108-byte limit with a dev instance id.
+    this.ctl = join(this.dir, `c${createHash("sha256").update(`${target}:${port ?? 0}`).digest("hex").slice(0, 12)}`);
   }
 
   private portArgs(): string[] {

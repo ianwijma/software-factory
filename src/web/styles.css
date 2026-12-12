@@ -92,6 +92,10 @@ dd {
   font-size: 0.9rem;
 }
 
+dd.multiline {
+  white-space: pre-wrap;
+}
+
 .actions {
   display: flex;
   align-items: center;

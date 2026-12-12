@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
+import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
+import { Link } from "./link.ts";
+
+const projectRoot = resolve(import.meta.dir, "../../..");
 
 const TARGET_PATTERN = /^[A-Za-z0-9._@[\]:-]+$/;
 const COLUMNS = "id, name, ssh_target, ssh_port, kind, paired_at";
@@ -23,12 +27,68 @@ export interface StatusChange {
 /** The workers stored in controller.db, plus each worker's live status (kept in memory only). */
 export class WorkerRegistry {
   private statuses = new Map<string, Omit<StatusChange, "id">>();
+  private links = new Map<string, Link>();
+  private controller: { id: string; name: string };
 
   constructor(
     private db: Database,
     private dev: boolean,
+    private instance: string,
     private onStatus: (change: StatusChange) => void = () => {},
-  ) {}
+  ) {
+    const identity = db.query<{ controller_id: string; name: string }, []>("SELECT controller_id, name FROM identity WHERE id = 1").get()!;
+    this.controller = { id: identity.controller_id, name: identity.name };
+  }
+
+  /** Starts a link for every stored worker, the local one first. */
+  start() {
+    for (const worker of this.list()) this.startLink(worker.id);
+  }
+
+  /** Closes every link (sockets and ssh masters). Worker daemons keep running. */
+  async stop() {
+    const links = [...this.links.values()];
+    this.links.clear();
+    await Promise.allSettled(links.map((link) => link.stop()));
+  }
+
+  /** Skips the backoff wait of a worker's link. */
+  retry(id: string) {
+    const link = this.links.get(id);
+    if (!link) throw new Error("This worker no longer exists.");
+    link.retry();
+  }
+
+  private startLink(id: string) {
+    const row = this.db.query<Row, [string]>(`SELECT ${COLUMNS} FROM workers WHERE id = ?`).get(id);
+    if (!row) return;
+    const link = new Link({
+      kind: row.kind,
+      sshTarget: row.ssh_target,
+      sshPort: row.ssh_port,
+      instance: this.instance,
+      dev: this.dev,
+      projectRoot,
+      controller: this.controller,
+      host: {
+        setStatus: (status, detail, error) => {
+          if (this.links.get(id) === link) this.setStatus(id, status, detail, error);
+        },
+        loadPairing: () => {
+          const pairing = this.db.query<{ worker_id: string | null; secret: Uint8Array | null }, [string]>("SELECT worker_id, secret FROM workers WHERE id = ?").get(id);
+          return pairing?.worker_id && pairing.secret ? { workerId: pairing.worker_id, secret: pairing.secret } : undefined;
+        },
+        savePairing: (workerId, secret) => {
+          this.db.query("UPDATE workers SET worker_id = ?, secret = ?, paired_at = ? WHERE id = ?").run(workerId, Buffer.from(secret), Date.now(), id);
+        },
+        clearPairing: () => {
+          this.db.query("UPDATE workers SET worker_id = NULL, secret = NULL, paired_at = NULL WHERE id = ?").run(id);
+        },
+      },
+    });
+    this.links.set(id, link);
+    link.start();
+  }
 
   /** Sets the callback that runs on every status change (the server's broadcast is wired in after it starts). */
   setStatusListener(listener: (change: StatusChange) => void) {
@@ -62,6 +122,7 @@ export class WorkerRegistry {
     this.db
       .query("INSERT INTO workers (id, name, ssh_target, ssh_port, kind, added_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, target, port ?? null, this.dev ? "managed" : "installed", Date.now());
+    this.startLink(id);
     return this.list().find((worker) => worker.id === id)!;
   }
 
@@ -69,11 +130,15 @@ export class WorkerRegistry {
     const row = this.db.query<Row, [string]>(`SELECT ${COLUMNS} FROM workers WHERE id = ?`).get(id);
     if (!row) throw new Error("This worker no longer exists.");
     if (row.kind === "local") throw new Error("The local worker cannot be removed.");
+    const link = this.links.get(id);
+    this.links.delete(id);
+    void link?.stop();
     this.db.query("DELETE FROM workers WHERE id = ?").run(id);
     this.statuses.delete(id);
   }
 
   setStatus(id: string, status: WorkerStatus, detail?: string, error?: string) {
+    console.log(`worker ${id}: ${status}${detail ? ` (${detail})` : ""}${error ? ` - ${error.split("\n")[0]}` : ""}`);
     this.statuses.set(id, { status, detail, error });
     this.onStatus({ id, status, ...(detail !== undefined && { detail }), ...(error !== undefined && { error }) });
   }

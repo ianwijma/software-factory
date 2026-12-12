@@ -50,6 +50,10 @@ export const methods = {
     params: z.strictObject({ id: z.string() }),
     result: z.object({}),
   },
+  "workers.retry": {
+    params: z.strictObject({ id: z.string() }),
+    result: z.object({}),
+  },
 };
 
 /** Messages the CLI pushes to every connected tab: one data schema per event. */

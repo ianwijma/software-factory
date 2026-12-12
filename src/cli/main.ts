@@ -92,7 +92,7 @@ async function runCli() {
   let connected = false;
   let opened: Awaited<ReturnType<typeof openBrowser>>;
 
-  const registry = new WorkerRegistry(openControllerDb(instance), !!dev);
+  const registry = new WorkerRegistry(openControllerDb(instance), !!dev, instance);
 
   const server = startServer({
     webDir: dev ? undefined : webDir,
@@ -108,10 +108,12 @@ async function runCli() {
   });
 
   registry.setStatusListener((change) => server.broadcast("workers.status", change));
+  registry.start();
 
   async function shutdown() {
     await opened?.cleanup();
     await server.stop();
+    await registry.stop(); // closes sockets and ssh masters; worker daemons keep running
     process.exit(0);
   }
   process.on("SIGINT", shutdown);

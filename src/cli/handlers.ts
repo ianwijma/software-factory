@@ -17,5 +17,9 @@ export function createHandlers(registry: WorkerRegistry): Handlers {
       registry.remove(id);
       return {};
     },
+    "workers.retry": ({ id }) => {
+      registry.retry(id);
+      return {};
+    },
   };
 }

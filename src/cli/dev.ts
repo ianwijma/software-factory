@@ -2,6 +2,7 @@ import { hostname, userInfo } from "node:os";
 import { resolve } from "node:path";
 import { openBrowser } from "./open-browser.ts";
 import { createToken } from "./security.ts";
+import { instanceId } from "./state.ts";
 
 const projectRoot = resolve(import.meta.dir, "../..");
 
@@ -98,6 +99,12 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
     stopping = true;
     cli.kill("SIGTERM");
     await Promise.allSettled([opened?.cleanup(), vite.stop(), cli.exited]);
+    // The local worker daemon (bun --watch) outlives the restarting CLI child; a clean exit stops it.
+    await Bun.spawn([process.execPath, resolve(projectRoot, "src/cli/main.ts"), "worker", "stop", "--instance", instanceId(true)], {
+      stdin: "ignore",
+      stdout: "inherit",
+      stderr: "inherit",
+    }).exited.catch(() => {});
     process.exit(code);
   };
   process.on("SIGINT", () => void shutdown(0));

@@ -18,6 +18,16 @@ export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefine
     }
   }
 
+  async function retry() {
+    if (!worker) return;
+    setError(undefined);
+    try {
+      await connection.request("workers.retry", { id: worker.id });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <section>
       <button type="button" className="link" onClick={onBack}>
@@ -39,7 +49,7 @@ export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefine
               {worker.detail && <span className="hint"> {worker.detail}</span>}
             </dd>
             <dt>Last error</dt>
-            <dd>{worker.error ?? "none"}</dd>
+            <dd className="multiline">{worker.error ?? "none"}</dd>
           </dl>
           <div className="placeholder">
             <h3>System info</h3>
@@ -50,13 +60,18 @@ export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefine
               {error}
             </p>
           )}
-          {worker.kind !== "local" && (
-            <div className="actions">
+          <div className="actions">
+            {worker.status !== "connected" && (
+              <button type="button" onClick={retry}>
+                Retry now
+              </button>
+            )}
+            {worker.kind !== "local" && (
               <button type="button" className="danger" onClick={remove}>
                 Remove
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </>
       )}
     </section>

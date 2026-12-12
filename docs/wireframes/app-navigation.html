@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App navigation wireframes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 14px/1.3 Arial, Helvetica, sans-serif; color: #000; background: #fff; padding: 24px; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  h2 { font-size: 18px; margin: 28px 0 10px; }
+  .note { color: #444; max-width: 1100px; margin-bottom: 8px; }
+  .grid { display: grid; grid-template-columns: 1100px 1100px; gap: 24px; }
+  .frame { width: 1100px; height: 640px; border: 1px solid #000; display: flex; flex-direction: column; }
+  .fh { height: 52px; padding: 7px 12px; border-bottom: 1px solid #000; }
+  .fh b { font-size: 16px; }
+  .fh .cap { color: #444; margin-top: 3px; }
+  .fb { flex: 1; min-height: 0; padding: 12px; display: flex; gap: 12px; justify-content: center; background: #fff; }
+  .col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .col > .lbl { font-size: 12px; color: #444; margin-bottom: 4px; text-align: center; }
+  .narrowwrap { width: 700px; flex: none; }
+
+  /* app shell */
+  .app { flex: 1; min-height: 0; display: flex; border: 1px solid #000; background: #fff; position: relative; }
+  .ribbon { width: 48px; flex: none; border-right: 1px solid #000; display: flex; flex-direction: column; align-items: stretch; padding: 8px 0; background: #eee; }
+  .app.labels .ribbon { width: 64px; }
+  .logo { margin: 0 auto 8px; width: 32px; height: 32px; border: 1px solid #000; background: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  .ribbon hr { border: 0; border-top: 1px solid #000; margin: 4px 8px 8px; }
+  .ri { position: relative; margin: 2px 6px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 1px solid transparent; }
+  .ri small { font-size: 10px; }
+  .spacer { flex: 1; }
+  .ri.on { background: #bbb; }
+  .app[data-marker=bar] .ri.on { background: none; }
+  .app[data-marker=bar] .ri.on::before { content: ""; position: absolute; left: -6px; top: 0; bottom: 0; width: 3px; background: #000; }
+  .app[data-marker=box] .ri.on { background: none; border: 2px solid #000; }
+  .ri.hov { background: #ddd; }
+  .tip { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); border: 1px solid #000; background: #fff; padding: 3px 8px; font-size: 12px; white-space: nowrap; z-index: 5; }
+
+  .menu { width: 190px; flex: none; border-right: 1px solid #000; display: flex; flex-direction: column; background: #f6f6f6; }
+  .menu.col-c { width: 48px; }
+  .mh { height: 44px; border-bottom: 1px solid #000; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 12px; font-weight: bold; }
+  .menu.col-c .mh { padding: 0; justify-content: center; }
+  .mi { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #ccc; white-space: nowrap; }
+  .menu.col-c .mi { justify-content: center; padding: 8px 0; }
+  .mi.on { background: #ddd; }
+  .mf { border-top: 1px solid #000; padding: 6px 8px; display: flex; align-items: center; gap: 8px; }
+  .menu.col-c .mf { justify-content: center; padding: 6px 0; }
+  .tg { width: 24px; height: 24px; border: 1px solid #000; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; flex: none; }
+
+  .content { flex: 1; min-width: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden; }
+  .blk { border: 1px solid #777; background: #e4e4e4; display: flex; align-items: center; justify-content: center; color: #333; font-size: 12px; }
+  .blk.t { height: 36px; justify-content: flex-start; padding-left: 10px; }
+  .row { display: flex; gap: 10px; }
+  .row .blk { flex: 1; }
+  .fill { flex: 1; }
+  .reopen { position: absolute; left: 8px; top: 8px; }
+
+  /* icons */
+  .ic { display: inline-block; width: 18px; height: 18px; border: 1.5px solid #000; flex: none; background: #fff; }
+  .ic.ci { border-radius: 50%; }
+  .ic.dm { transform: scale(.78) rotate(45deg); }
+  .ic.ln { border-width: 1.5px 0; height: 14px; margin: 2px 0; }
+  .ic.bx { border-style: dashed; }
+  svg.gear { width: 20px; height: 20px; flex: none; }
+</style>
+</head>
+<body>
+<h1>App navigation wireframes</h1>
+<p class="note">Low fidelity: layout only. Base frames (S) use: ribbon icons only (V-A), toggle in menu header (V-C), active area shown by grey fill. Variants (V) swap one thing each. Say for example "V-B + V-D". Logo is a placeholder box. Areas other than Workers and Settings are neutral placeholders.</p>
+
+<div id="states"><h2>States</h2><div class="grid" id="sg"></div></div>
+<div id="variants"><h2>Variants</h2><div class="grid" id="vg"></div></div>
+
+<script>
+const ICO = ['sq', 'ci', 'dm', 'ln', 'bx'];
+const ic = k => `<i class="ic ${k}"></i>`;
+const gear = `<svg class="gear" viewBox="0 0 20 20" fill="none" stroke="#000" stroke-width="1.5"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></svg>`;
+
+const AREAS = [
+  { name: 'Workers', short: 'Workers', icon: 'sq',
+    items: [['Worker list', 'sq'], ['Add worker', 'ci'], ['Pairing', 'dm']],
+    content: () => `<div class="blk t">content: Workers list header</div>
+      <div class="blk" style="height:44px">content: worker row</div><div class="blk" style="height:44px">content: worker row</div><div class="blk" style="height:44px">content: worker row</div><div class="blk fill">content</div>` },
+  { name: 'Area 2', short: 'Area 2', icon: 'ci',
+    items: [['Item A', 'ci'], ['Item B', 'ln'], ['Item C', 'sq'], ['Item D', 'dm']],
+    content: () => `<div class="blk t">content: Area 2 header</div>
+      <div class="row" style="height:120px"><div class="blk">content</div><div class="blk">content</div></div><div class="blk fill">content</div>` },
+  { name: 'Area 3', short: 'Area 3', icon: 'dm',
+    items: [['Item A', 'dm'], ['Item B', 'bx']],
+    content: () => `<div class="blk t">content: Area 3 header</div><div class="blk fill">content</div>
+      <div class="row" style="height:90px"><div class="blk">content</div><div class="blk">content</div><div class="blk">content</div></div>` },
+  { name: 'Area 4', short: 'Area 4', icon: 'ln',
+    items: [['Item A', 'ln'], ['Item B', 'sq'], ['Item C', 'ci']],
+    content: () => `<div class="blk t">content: Area 4 header</div><div class="blk fill">content</div>` },
+];
+const SETTINGS = { name: 'Settings', short: 'Settings',
+  items: [['General', 'sq'], ['Security', 'ci'], ['Advanced', 'dm'], ['About', 'ln']],
+  content: () => `<div class="blk t">content: Settings section title</div>
+    <div class="blk" style="height:48px">content: setting</div><div class="blk" style="height:48px">content: setting</div><div class="blk" style="height:48px">content: setting</div><div class="blk fill">content</div>` };
+
+// o: area (0-3 or 's'), collapsed, labels, toggle ('head'|'foot'), hide, marker ('fill'|'bar'|'box'), hover (index or 's'), narrow
+function app(o) {
+  const cur = o.area === 's' ? SETTINGS : AREAS[o.area];
+  const col = o.collapsed && !o.hide;
+  const marker = o.marker || 'fill';
+  const tgl = (txt) => `<span class="tg">${txt}</span>`;
+  const item = (i, a) => {
+    const on = o.area === i, hov = o.hover === i;
+    return `<div class="ri${on ? ' on' : ''}${hov ? ' hov' : ''}">${ic(a.icon)}${o.labels ? `<small>${a.short}</small>` : ''}${hov ? `<span class="tip">${a.name}</span>` : ''}</div>`;
+  };
+  const gearOn = o.area === 's', gearHov = o.hover === 's';
+  const ribbon = `<div class="ribbon"><div class="logo">logo</div><hr>
+    ${AREAS.map((a, i) => item(i, a)).join('')}<div class="spacer"></div>
+    <div class="ri${gearOn ? ' on' : ''}${gearHov ? ' hov' : ''}">${gear}${o.labels ? '<small>Settings</small>' : ''}${gearHov ? '<span class="tip">Settings</span>' : ''}</div></div>`;
+  const items = cur.items.map((it, i) => `<div class="mi${i === 0 ? ' on' : ''}">${ic(it[1])}${col ? '' : `<span>${it[0]}</span>`}</div>`).join('');
+  const head = o.toggle === 'foot' ? (col ? '' : `<span>${cur.name}</span>`) : (col ? tgl('&raquo;') : `<span>${cur.name}</span>${tgl('&laquo;')}`);
+  const foot = o.toggle === 'foot' ? `<div class="mf">${tgl(col ? '&raquo;' : '&laquo;')}${col ? '' : '<span>Collapse</span>'}</div>` : '';
+  const menu = o.hide ? '' : `<div class="menu${col ? ' col-c' : ''}"><div class="mh">${head}</div>${items}<div class="fill"></div>${foot}</div>`;
+  const reopen = o.hide ? `<span class="tg reopen">&raquo;</span>` : '';
+  const pad = o.hide ? '<div style="height:30px"></div>' : '';
+  return `<div class="app${o.labels ? ' labels' : ''}" data-marker="${marker}">${ribbon}${menu}<div class="content">${reopen}${pad}${cur.content()}</div></div>`;
+}
+
+const frame = (id, title, cap, body) => `<section class="frame"><div class="fh"><b>${id}</b> &nbsp;${title}<div class="cap">${cap}</div></div><div class="fb">${body}</div></section>`;
+const single = o => `<div class="col">${app(o)}</div>`;
+const pair = o => `<div class="col"><div class="lbl">expanded</div>${app({ ...o, collapsed: false })}</div><div class="col"><div class="lbl">collapsed</div>${app({ ...o, collapsed: true, hide: !!o.hideWhenCollapsed })}</div>`;
+const base = { area: 0, toggle: 'head' };
+
+document.getElementById('sg').innerHTML = [
+  frame('S1', 'Area selected, menu expanded', 'Ribbon (areas + settings), area menu with name and items, content.', single(base)),
+  frame('S2', 'Same, menu collapsed to icons', 'Menu keeps icons only; content gets the extra width.', single({ ...base, collapsed: true })),
+  frame('S3', 'Different area selected', 'Other menu and content, same pattern.', single({ ...base, area: 1 })),
+  frame('S4', 'Settings, menu expanded', 'Gear selected; menu titled Settings lists sections.', single({ ...base, area: 's' })),
+  frame('S5', 'Settings, menu collapsed', 'Same as S4 with the menu on icons only.', single({ ...base, area: 's', collapsed: true })),
+  frame('S6', 'Hover on a ribbon icon', 'Tooltip shows the area name (icon 2 hovered).', single({ ...base, hover: 1 })),
+  frame('S7', 'Narrow window (~700px)', 'Menu shown collapsed by default at this width; content keeps room.', `<div class="narrowwrap col">${app({ ...base, collapsed: true })}</div>`),
+].join('');
+
+document.getElementById('vg').innerHTML = [
+  frame('V-A', 'Ribbon: icons only', 'Narrow ribbon, hover tooltip gives the name (see S6).', pair({ ...base, labels: false })),
+  frame('V-B', 'Ribbon: icons with tiny label', 'Wider ribbon, name always visible under each icon.', pair({ ...base, labels: true })),
+  frame('V-C', 'Collapse toggle in menu header', 'Toggle sits next to the area name; stays at the top when collapsed.', pair({ ...base, toggle: 'head' })),
+  frame('V-D', 'Collapse toggle at menu bottom', 'Toggle row at the bottom of the menu; header is name only.', pair({ ...base, toggle: 'foot' })),
+  frame('V-E', 'Collapsed menu disappears entirely', 'No icon strip; a small reopen button floats in the content corner.', pair({ ...base, hideWhenCollapsed: true })),
+  frame('V-F', 'Active area: bar at the side', 'Solid bar on the ribbon edge marks the selected area.', single({ ...base, marker: 'bar' })),
+  frame('V-G', 'Active area: outlined box', 'Selected area icon gets a heavy outline.', single({ ...base, marker: 'box' })),
+].join('');
+
+// hash selects which section to show (used for PNG rendering)
+if (location.hash === '#states') document.getElementById('variants').hidden = true;
+if (location.hash === '#variants') document.getElementById('states').hidden = true;
+</script>
+</body>
+</html>

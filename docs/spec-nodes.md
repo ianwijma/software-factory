@@ -7,12 +7,12 @@ AI harnesses on workers come later. Linux and macOS only. Open items: see "Open 
 
 | Command | Runs on | Does |
 |---|---|---|
-| `software-factory` | controller | As today: serves the browser app. Also keeps one SSH link per worker in its list. |
+| `software-factory` | controller | As today: serves the browser app. Always also starts the built-in local worker and links it (section 12). Keeps one SSH link per remote worker in its list. |
+| `software-factory worker` | worker, by the user | Main way to start a remote worker. Ensures the daemon runs (detached, survives logout). If no controller is paired: shows a pairing code and keeps running until paired (prints "Paired with <name>"), expiry (new code) or Ctrl+C. If paired: lists controllers and exits. `--new-code` shows a code even when already paired (adds another controller). Replaces the old `pair` command. |
 | `software-factory --dev` | controller (dev box) | As today, plus dev sync to every worker in the list (section 5). |
 | `software-factory worker ensure [--instance <id>]` | worker, run by the controller over SSH | Starts the worker daemon if not running (detached), checks it answers, prints one line `SF-ENSURE {"socket":...,"version":...,"workerId":...}`. Prefix lets us skip motd noise. |
 | `software-factory worker serve [--instance <id>]` | worker | The long-lived daemon (foreground). `ensure` starts this. |
 | `software-factory worker stop [--instance <id>]` | worker | Stops the daemon, removes runtime files. |
-| `software-factory pair` | worker, by the user | Ensures the daemon runs, shows a code until paired, expiry or Ctrl+C. |
 | `software-factory controllers` / `unpair <id\|--all>` | worker, by the user | List / remove paired controllers. |
 
 Long-lived on a worker: exactly one `worker serve` per instance id. It keeps running when the controller disconnects (later: harnesses keep running).
@@ -22,7 +22,7 @@ Long-lived on a worker: exactly one `worker serve` per instance id. It keeps run
 | Code | Copied by the controller to `~/.local/share/software-factory/<version>/` (section 13) | Copied by the controller to the worker per instance |
 | Instance id | `main` | `dev-<hash>` (section 6) |
 | Started by | controller via `ensure`, on demand (decision 16) | controller via `ensure`, run as `bun --watch` |
-| Paired by | code (`pair`) | automatically over SSH (decision 15, section 5) |
+| Paired by | code (shown by `worker`) | automatically over SSH (decision 15, section 5) |
 | Lifetime | until `worker stop` / reboot | exits after 10 min with no controller connected; stopped on clean controller exit |
 
 Engineering choices:
@@ -66,14 +66,14 @@ Browser app while it runs: status badge `installing Bun <version>`, a spinner, a
 
 ## 4. Pairing protocol
 
-Code: 8 chars Crockford base32 (40 bits), shown `ABCD-EFGH`. Valid while `pair` runs, max 15 min. 5 wrong tries: code is replaced by a new one (shown on screen). Max 1 try per second.
+Code: 8 chars Crockford base32 (40 bits), shown `ABCD-EFGH`. Valid while `worker` shows it, max 15 min. 5 wrong tries: code is replaced by a new one (shown on screen). Max 1 try per second.
 
 Flow:
-1. User runs `software-factory pair` on the worker. It ensures the daemon, writes the `pairing` row (salted hash of code, expiry, tries), shows the code.
+1. User runs `software-factory worker` on the worker (no controller paired yet, or `--new-code`). It ensures the daemon, writes the `pairing` row (salted hash of code, expiry, tries), shows the code.
 2. User adds the worker in the browser (name, SSH target). Controller connects (section 2). Worker says `hello` with `needsPairing` status for unknown controllers.
 3. User types the code. Controller sends `{type:"pair", code, controllerId, controllerName, nonceC}`.
 4. Worker checks the code (constant time on hash), makes a 256-bit `secret`, inserts the `controllers` row and deletes the `pairing` row in one transaction, replies `{type:"paired", workerId, workerName, secret}`.
-5. `pair` polls the db: row gone and its controller listed: prints "Paired with <name>", exits. Row gone after 5 wrong tries (daemon deletes it): writes a new code, shows it.
+5. `worker` polls the db: row gone and its controller listed: prints "Paired with <name>", exits. Row gone after 5 wrong tries (daemon deletes it): writes a new code, shows it.
 
 Later connections (mutual, secret never sent again):
 1. Worker: `{type:"hello", workerId, nonceW}`.
@@ -131,7 +131,7 @@ What pairing adds on top of SSH: see the threats table in section 11.
 On open:
 - Dir 0700 (it is the real guard); then `chmod 0600` on the db and, after the first write, on `-wal` / `-shm`.
 - `PRAGMA busy_timeout = 5000` first, then `journal_mode = WAL; foreign_keys = ON; secure_delete = ON` (deleted secrets are zeroed on disk).
-- WAL + busy timeout let the worker daemon and short CLI commands (`pair`, `unpair`, `ensure --adopt`) share `worker.db`.
+- WAL + busy timeout let the worker daemon and short CLI commands (`worker`, `unpair`, `ensure --adopt`) share `worker.db`.
 
 Migrations:
 - `PRAGMA user_version` = number of migrations applied. `migrations` is an ordered array of `{ up(db), fk?: false }`; never edited once shipped, only appended. Migration 1 also inserts the `identity` row, so first open cannot race.
@@ -188,13 +188,13 @@ CREATE TABLE controllers (
   last_seen_at  INTEGER                    -- shown by `controllers`
 ) STRICT;
 
-CREATE TABLE pairing (                     -- at most one row, only while `pair` runs
+CREATE TABLE pairing (                     -- at most one row, only while `worker` shows a code
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   salt       BLOB    NOT NULL CHECK (length(salt) = 16),
   code_hash  BLOB    NOT NULL CHECK (length(code_hash) = 32),  -- sha256(salt || code)
   expires_at INTEGER NOT NULL,
   tries_left INTEGER NOT NULL CHECK (tries_left BETWEEN 0 AND 5),
-  owner_pid  INTEGER NOT NULL              -- `pair` process; row ignored if it is dead
+  owner_pid  INTEGER NOT NULL              -- `worker` process showing the code; row ignored if it is dead
 ) STRICT;
 
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -215,7 +215,7 @@ Big logs and transcripts go in files next to the db, referenced by path; the db 
 |---|---|
 | Workers list | name, SSH target, kind, status badge (offline / connecting / installing / needs pairing / connected / error), "Add worker" |
 | Add worker | name, SSH target (`user@host` or ssh config alias), optional port. Discovery: later (step 7c offers ssh config hosts as suggestions) |
-| Pair | shown when status is `needs pairing`: hint "run `software-factory pair` on <host>", code field, error with tries left |
+| Pair | shown when status is `needs pairing`: hint "run `software-factory worker` on <host>", code field, error with tries left |
 | Worker detail | `system.info` card + Refresh, install progress line, last error (ssh stderr / install output), Retry now, Remove |
 
 ## 10. Build order
@@ -229,7 +229,7 @@ Each step runs and shows something. Files are new unless marked (edit).
 | 2 | Worker daemon: `worker serve/ensure/stop`, `ensure --adopt`, socket WS, hello/auth/ready, `system.info` | `src/cli/worker/{main,serve,ensure,auth,handlers}.ts`, `src/shared/worker-protocol.ts`, `main.ts` (edit) | `worker ensure` prints `SF-ENSURE ...` | with 3 |
 | 3 | Browser UI shell: list, add form, detail; `workers.list/add/remove` on `controller.db` (no SSH yet) | `src/cli/nodes/registry.ts`, `handlers.ts` (edit), `src/web/{Workers,AddWorker,WorkerDetail}.tsx`, `App.tsx` (edit), `connection.ts` (edit) | add/remove workers, status "offline" | with 2 |
 | 4 | Link: transports (local, ssh), master, probe, Bun install, code copy for installed (section 13), ensure, tunnel, WS client, backoff, `workers.status` event; local worker | `src/cli/nodes/{transport,local,ssh,link,install}.ts`, `registry.ts` (edit) | local worker "connected"; ssh target `localhost` reaches "needs pairing" (or shows ssh's error) | - |
-| 5 | Pairing: `pair` command, pair message, `workers.pair`, Pair screen | `worker/pair.ts`, `worker/auth.ts` (edit), `link.ts` (edit), `src/web/PairDialog.tsx` | type code, status "connected" | - |
+| 5 | Pairing: `worker` command (code display), pair message, `workers.pair`, Pair screen | `worker/pair.ts`, `worker/auth.ts` (edit), `link.ts` (edit), `src/web/PairDialog.tsx` | type code, status "connected" | - |
 | 6 | Proof call: `workers.call`, result validation, system info card | `registry.ts`, `connection.ts`, `WorkerDetail.tsx` (edits) | hostname, OS, uptime shown | - |
 | 7a | Unpair both ways, `controllers` / `unpair` commands | `worker/main.ts`, `handlers.ts`, `WorkerDetail.tsx` (edits) | Remove button unpairs | with 7b, 7c |
 | 7b | Dev sync: rsync/tar, deps, `--dev` start, auto-pair, idle exit, sweep, cleanup | `src/cli/nodes/dev-sync.ts`, `dev.ts` (edit), `worker/ensure.ts` (edit) | edit a worker handler on dev box, detail shows new `startedAt` | with 7a, 7c |
@@ -244,7 +244,7 @@ New invariants for CLAUDE.md:
 - The worker never listens on a network address: Unix socket in a 0700 dir.
 - Worker WS rejects any request with an `Origin` header and any Host other than `sf-worker`.
 - Controller and worker prove a shared 256-bit per-pair secret both ways by HMAC over fresh nonces; the secret is never sent after pairing; compares are constant time.
-- Pairing is open only while `pair` runs; 40-bit code, stored only as a salted hash, 5 tries per code, 1 try/s, 15 min max.
+- Pairing is open only while `worker` shows a code; 40-bit code, stored only as a salted hash, 5 tries per code, 1 try/s, 15 min max.
 - Databases are 0600 (incl. `-wal`/`-shm`) in 0700 dirs, `secure_delete` on.
 - No secret on any command line, local or remote; auto-pair secrets go over SSH stdin.
 - `ssh` always runs with `BatchMode=yes`; the target is validated and placed after `--`; no user input in remote commands; host key checking is never weakened.

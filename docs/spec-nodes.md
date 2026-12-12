@@ -1,7 +1,7 @@
 # Spec: controller and workers (nodes)
 
-Input: decisions 7-12 in `docs/decisions.md`. Scope: connect, pair, and one proof call (`system.info`).
-AI harnesses on workers come later. Linux and macOS only. Items marked **(proposal)** need user OK; see "Open questions".
+Input: decisions 7-18 in `docs/decisions.md`. Scope: connect, pair, and one proof call (`system.info`).
+AI harnesses on workers come later. Linux and macOS only. Open items: see "Open questions".
 
 ## 1. Processes and commands
 
@@ -19,10 +19,10 @@ Long-lived on a worker: exactly one `worker serve` per instance id. It keeps run
 
 | | Installed worker | Dev worker |
 |---|---|---|
-| Code | `software-factory` on the worker's PATH | Copied by the controller to the worker per instance |
+| Code | `software-factory` on the worker (see open question 1) | Copied by the controller to the worker per instance |
 | Instance id | `main` | `dev-<hash>` (section 6) |
-| Started by | controller via `ensure` (or the user) | controller via `ensure`, run as `bun --watch` |
-| Paired by | code (`pair`) | automatically over SSH (section 5) **(proposal)** |
+| Started by | controller via `ensure`, on demand (decision 16) | controller via `ensure`, run as `bun --watch` |
+| Paired by | code (`pair`) | automatically over SSH (decision 15, section 5) |
 | Lifetime | until `worker stop` / reboot | exits after 10 min with no controller connected; stopped on clean controller exit |
 
 Engineering choices:
@@ -32,26 +32,48 @@ Engineering choices:
 ## 2. Transport (SSH)
 
 - System `ssh` binary only. User's `~/.ssh/config`, agent and known_hosts apply as-is. We never pass `-F` or touch host key checking.
+- Keys or agent only (decision 17). No password handling anywhere.
 - One ControlMaster per (instance, worker), owned by the controller:
   `ssh -M -N -S <ctl> -o ControlPersist=no -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes [-p <port>] -- <target>`
-- Everything else rides on it with `-S <ctl>`: `ensure`, rsync, the tunnel (`ssh -S <ctl> -O forward -L 127.0.0.1:<freeLocalPort>:<remoteSocket>`).
-- Worker listener: Unix socket in a 0700 dir **(proposal, open question 1)**. The tunnel maps a local loopback port to it. Socket path comes from `ensure` output, so no port guessing.
+- Everything else rides on it with `-S <ctl>`: probe, Bun install, `ensure`, rsync, the tunnel (`ssh -S <ctl> -O forward -L 127.0.0.1:<freeLocalPort>:<remoteSocket>`).
+- Worker listener: Unix socket in a 0700 dir (decision 13). The tunnel maps a local loopback port to it. Socket path comes from `ensure` output, so no port guessing.
 - `BatchMode=yes`: no password or host-key prompts in our code. On failure, show ssh's stderr plus a hint ("run `ssh <target>` once in a terminal" / "set up a key").
-- Link state machine (`nodes/link.ts`): `offline -> ssh -> ensure -> tunnel -> auth -> connected`. Any failure or master exit: back to `offline`, retry with backoff 1 s, 2 s ... 30 s max (+-20 % jitter), reset on success. Browser "Retry now" skips the wait.
+- Link state machine (`nodes/link.ts`): `offline -> ssh -> probe -> [install] -> ensure -> tunnel -> auth -> connected`. Any failure or master exit: back to `offline`, retry with backoff 1 s, 2 s ... 30 s max (+-20 % jitter), reset on success. Browser "Retry now" skips the wait.
 - Controller-to-worker connection: Bun `WebSocket` client to `ws://127.0.0.1:<freeLocalPort>/ws`, Host `sf-worker`, no Origin.
 - Shutdown: close sockets, `ssh -S <ctl> -O exit`.
-- Target input is validated: `^[A-Za-z0-9._@\[\]:-]+$`, must not start with `-`, always after `--`. Remote commands are fixed strings plus validated instance ids; user input never reaches a remote shell.
+- Target input is validated: `^[A-Za-z0-9._@\[\]:-]+$`, must not start with `-`, always after `--`. Remote commands are fixed strings plus validated instance ids / version strings; user input never reaches a remote shell.
 
-## 3. Pairing protocol
+## 3. Installing missing tools (decision 18)
+
+Probe (one fixed remote command): `uname -sm`, `command -v bun`, `test -x ~/.bun/bin/bun`, `bun --version`, `command -v curl unzip rsync`. Parsed by prefix lines like `SF-ENSURE`.
+
+| Case | Action |
+|---|---|
+| Bun found, major.minor equals the controller's `Bun.version` | go to `ensure` |
+| Bun missing, or older major.minor | install (below) |
+| `curl` or `unzip` missing | stop, status `error`: "install curl and unzip on <host>" (needs sudo; we never run sudo) |
+| OS not Linux/macOS, or arch not x64/arm64 | stop, status `error: unsupported` |
+
+Install Bun:
+- Command: `curl -fsSL https://bun.sh/install | bash -s "bun-v<controller Bun.version>"` (official script, version pinned to the controller's so both ends match).
+- Lands in `~/.bun/bin/bun` (script default, `BUN_INSTALL` unset). The script may add `~/.bun/bin` to the shell rc; we do not rely on that.
+- Found afterwards by the fixed lookup in section 1 (`bun`, else `~/.bun/bin/bun`), so no PATH change is needed.
+- One install at a time per worker host: `mkdir ~/.bun-sf-install.lock` as the lock (removed when done; stale after 10 min).
+- Timeout 5 min; then status `error` with the last 20 lines of output.
+- `rsync` missing is not installed: dev sync uses the tar fallback (section 5).
+
+Browser app while it runs: status badge `installing Bun <version>`, a spinner, and the latest output line (event `workers.status {id, status:"installing", detail}`). On failure: the error card with the output tail and "Retry now".
+
+## 4. Pairing protocol
 
 Code: 8 chars Crockford base32 (40 bits), shown `ABCD-EFGH`. Valid while `pair` runs, max 15 min. 5 wrong tries: code is replaced by a new one (shown on screen). Max 1 try per second.
 
 Flow:
-1. User runs `software-factory pair` on the worker. It ensures the daemon, writes `pairing.json` (0600: sha256 of code, expiry), shows the code.
+1. User runs `software-factory pair` on the worker. It ensures the daemon, writes the `pairing` row (salted hash of code, expiry, tries), shows the code.
 2. User adds the worker in the browser (name, SSH target). Controller connects (section 2). Worker says `hello` with `needsPairing` status for unknown controllers.
 3. User types the code. Controller sends `{type:"pair", code, controllerId, controllerName, nonceC}`.
-4. Worker checks the code (constant time on hash), makes a 256-bit `secret`, stores it, deletes `pairing.json`, replies `{type:"paired", workerId, workerName, secret}`.
-5. `pair` sees its file gone and its controller listed, prints "Paired with <name>", exits.
+4. Worker checks the code (constant time on hash), makes a 256-bit `secret`, inserts the `controllers` row and deletes the `pairing` row in one transaction, replies `{type:"paired", workerId, workerName, secret}`.
+5. `pair` polls the db: row gone and its controller listed: prints "Paired with <name>", exits. Row gone after 5 wrong tries (daemon deletes it): writes a new code, shows it.
 
 Later connections (mutual, secret never sent again):
 1. Worker: `{type:"hello", workerId, nonceW}`.
@@ -59,35 +81,21 @@ Later connections (mutual, secret never sent again):
 3. Worker checks (constant time), replies `{type:"ready", instance, info, proof: HMAC(secret, "w"|nonceC|nonceW)}`.
 4. Controller checks the worker proof before trusting anything. Wrong proof on either side: close 4401, status `needs pairing`.
 
-Stored credentials **(proposal, open question 2)**:
+Unpair: browser "Remove" calls `unpair` on the worker (deletes its row), then deletes the local row. If the worker is offline, local delete only. On the worker: `software-factory unpair <id|--all>`.
 
-| Side | File | Content |
-|---|---|---|
-| Controller | `~/.local/state/software-factory/<instance>/controller.json` | `controllerId` (uuid), `name` (hostname) |
-| Controller | `.../<instance>/workers.json` | per worker: `id`, `name`, `sshTarget`, `sshPort?`, `kind`, `workerId?`, `secret?`, `addedAt`, `pairedAt?` |
-| Worker | `~/.local/state/software-factory/<instance>/controllers.json` | `workerId`, per controller: `controllerId`, `name`, `secret`, `pairedAt`, `how: "code"\|"ssh"` |
-| Worker | `.../<instance>/pairing.json` | only while `pair` runs |
+What pairing adds on top of SSH: see the threats table in section 11.
 
-All files 0600 in 0700 dirs, written atomically (tmp + rename). Secrets base64url.
-
-Unpair: browser "Remove" calls `unpair` on the worker (removes its entry), then deletes the local entry. If the worker is offline, local delete only. On the worker: `software-factory unpair <id|--all>`.
-
-What pairing adds on top of SSH:
-- TCP option only: other local users on the worker host can reach a loopback port. Pairing blocks them.
-- Shared login (e.g. a shared `dev` account at work): another person's controller can SSH in, but cannot use the worker without a code shown on the worker's screen. Honest limit: someone with the same Unix account can also read `controllers.json`; pairing is consent, not isolation, there.
-- Mutual proof: the controller knows it talks to the worker it paired with, not a stale or squatting listener.
-
-## 4. Wire protocol
+## 5. Wire protocol
 
 - Same message shapes as today (`request` / `response` / `event`). New in `protocol.ts`: `workerMethods`, `workerEvents` (same Zod pattern), plus the hello/pair/auth/ready messages above.
 - Dispatch is shared: extract `onMessage` logic from `server.ts` into `src/cli/rpc.ts`, generic over a method table. Used by the controller server and the worker server.
 - New browser methods (controller): `workers.list`, `workers.add`, `workers.pair {id, code}`, `workers.remove {id}`, `workers.retry {id}`, `workers.call {id, method, params}`.
 - `workers.call`: controller checks `method` is in `workerMethods` and validates `params`, forwards, then validates the worker's result with the result schema (the worker is a separate trust domain). Worker validates params again.
 - Web: `connection.worker(id).request("system.info", {})`, typed from `workerMethods`.
-- Events back: `workers.status {id, status, error?}` and `worker.event {id, name, data}` (controller wraps each worker event).
+- Events back: `workers.status {id, status, detail?, error?}` and `worker.event {id, name, data}` (controller wraps each worker event).
 - Proof method `system.info`: `hostname, platform, release, arch, uptimeSec, bunVersion, appVersion, instance, startedAt`.
 
-## 5. Dev mode across machines
+## 6. Dev mode across machines
 
 - In a dev instance every worker in the list is `kind: "managed"`: the controller pushes its own code there. An installed controller uses `kind: "installed"`.
 - Code location on the worker: `~/.cache/software-factory/dev/<instance>/code/`.
@@ -96,89 +104,165 @@ What pairing adds on top of SSH:
 - Trigger: `fs.watch` on `src/`, `package.json`, `bun.lock`; debounce 300 ms; full rsync (it diffs itself). Also on every link (re)connect, before `ensure`.
 - Deps: if the hash of `package.json` + `bun.lock` changed since last sync, run `bun install --frozen-lockfile` in the code dir before restart.
 - Start: `ensure --dev` runs `bun --watch src/cli/main.ts worker serve --instance <id>`. Synced files trigger the restart; the controller link reconnects; new `instance` in `ready` means "restarted".
-- Auto-pair **(proposal, open question 3)**: the controller makes the secret and sends it on `ensure --adopt`'s stdin (never argv). `ensure` writes it to `controllers.json` with `how: "ssh"`. Sound because anyone able to run commands as that user over SSH could write that file anyway.
+- Auto-pair: the controller makes the secret and sends it on `ensure --adopt`'s stdin (never argv). `ensure` upserts the `controllers` row with `how = 'ssh'`. Sound because anyone able to run commands as that user over SSH could write that db anyway.
 - Cleanup on clean stop: `worker stop --instance <id>` per worker, then `-O exit`. Code dir is kept for a fast next start.
 - Crash or no clean stop: dev worker exits after 10 min with no controller.
-- Stale folders: each sync touches `<codeDir>/../last-used`. Every `ensure` removes `dev/*` dirs whose worker is not running and `last-used` is older than 7 days.
+- Stale folders: each sync touches `<codeDir>/../last-used`. Every `ensure` removes `dev/*` dirs (and the matching `~/.local/state/software-factory/dev-*` dirs) whose worker is not running and `last-used` is older than 7 days.
 
-## 6. Instance identity
+## 7. Instance identity
 
 | Item | Installed | Dev (per worktree) |
 |---|---|---|
 | Instance id | `main` | `dev-` + first 10 hex of sha256(controller hostname + ":" + worktree realpath) |
 | Browser port | free port / `--port` | stable per checkout (existing `stablePort`) |
 | Browser token | per run (existing) | per run (existing) |
-| Controller state | `~/.local/state/software-factory/main/` | `~/.local/state/software-factory/<id>/` |
+| Controller db | `~/.local/state/software-factory/main/controller.db` | `~/.local/state/software-factory/<id>/controller.db` |
+| Worker db | `~/.local/state/software-factory/main/worker.db` | `~/.local/state/software-factory/<id>/worker.db` |
 | SSH control sockets | `$XDG_RUNTIME_DIR/software-factory/<id>/ssh/%C` (short path, 108-byte limit), else state dir | same |
-| Worker state | `~/.local/state/software-factory/main/` | `~/.local/state/software-factory/<id>/` |
 | Worker socket | `$XDG_RUNTIME_DIR/software-factory/<id>/worker.sock`, else state dir | same |
 | Worker code | installed package | `~/.cache/software-factory/dev/<id>/code/` |
 
-Hostname in the dev id keeps two dev boxes with the same path apart on a shared worker. Nothing is shared between instances, so they cannot disturb each other.
+`$XDG_STATE_HOME` replaces `~/.local/state` when set. Controller and worker use different file names, so one machine can be both (e.g. target `localhost`). Hostname in the dev id keeps two dev boxes with the same path apart on a shared worker. Nothing is shared between instances.
 
-## 7. Browser app (minimum)
+## 8. Storage: SQLite (decision 14)
+
+`bun:sqlite`, no new dependency. Module `src/cli/db.ts`: `openDb(path, migrations)`.
+
+On open:
+- Dir 0700 (it is the real guard); then `chmod 0600` on the db and, after the first write, on `-wal` / `-shm`.
+- `PRAGMA busy_timeout = 5000` first, then `journal_mode = WAL; foreign_keys = ON; secure_delete = ON` (deleted secrets are zeroed on disk).
+- WAL + busy timeout let the worker daemon and short CLI commands (`pair`, `unpair`, `ensure --adopt`) share `worker.db`.
+
+Migrations:
+- `PRAGMA user_version` = number of migrations applied. `migrations` is an ordered array of `{ up(db), fk?: false }`; never edited once shipped, only appended. Migration 1 also inserts the `identity` row, so first open cannot race.
+- On open, in one `BEGIN IMMEDIATE` transaction: run `migrations[user_version..]`, then set `user_version = migrations.length`.
+- Table rebuilds (SQLite's way to change a column or CHECK) set `fk: false`: `foreign_keys = OFF` before `BEGIN` (it is a no-op inside), `PRAGMA foreign_key_check` before commit, ON again after. Otherwise dropping `workers` would cascade-delete child rows.
+- Prefer additive migrations (new table / nullable column).
+- `user_version` > `migrations.length` (older code on a newer db): refuse to open. The worker reports it in `SF-ENSURE` as `{"error":"newer"}`; the browser shows "worker is newer, update the controller". Dev instances have their own db, so there it only hits a branch switch in one worktree.
+- Times are integer Unix milliseconds. Ids are uuid v4 text. Secrets are 32-byte BLOBs. All tables `STRICT`.
+- Dev deps hash (section 6) is not in the db: file `.deps-hash` in the worker code dir.
+
+### controller.db, migration 1
+
+```sql
+CREATE TABLE identity (                  -- exactly one row, made on first open
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  controller_id TEXT    NOT NULL,          -- uuid, sent in pair/auth
+  name          TEXT    NOT NULL,          -- hostname, shown on the worker
+  created_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE workers (
+  id          TEXT    PRIMARY KEY,         -- local uuid, used by the browser
+  name        TEXT    NOT NULL UNIQUE,
+  ssh_target  TEXT    NOT NULL,
+  ssh_port    INTEGER CHECK (ssh_port BETWEEN 1 AND 65535),
+  kind        TEXT    NOT NULL CHECK (kind IN ('installed', 'managed')),
+  worker_id   TEXT    UNIQUE,              -- from `paired`; NULL until paired
+  secret      BLOB    CHECK (length(secret) = 32),
+  added_at    INTEGER NOT NULL,
+  paired_at   INTEGER,
+  CHECK ((worker_id IS NULL) = (secret IS NULL) AND (secret IS NULL) = (paired_at IS NULL))
+) STRICT;
+CREATE UNIQUE INDEX workers_target ON workers (ssh_target, IFNULL(ssh_port, 0));  -- no duplicates
+
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;  -- JSON value
+```
+
+### worker.db, migration 1
+
+```sql
+CREATE TABLE identity (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  worker_id  TEXT    NOT NULL,             -- uuid, sent in hello/paired
+  name       TEXT    NOT NULL,             -- hostname
+  created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE controllers (
+  controller_id TEXT    PRIMARY KEY,
+  name          TEXT    NOT NULL,
+  secret        BLOB    NOT NULL CHECK (length(secret) = 32),
+  how           TEXT    NOT NULL CHECK (how IN ('code', 'ssh')),
+  paired_at     INTEGER NOT NULL,
+  last_seen_at  INTEGER                    -- shown by `controllers`
+) STRICT;
+
+CREATE TABLE pairing (                     -- at most one row, only while `pair` runs
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  salt       BLOB    NOT NULL CHECK (length(salt) = 16),
+  code_hash  BLOB    NOT NULL CHECK (length(code_hash) = 32),  -- sha256(salt || code)
+  expires_at INTEGER NOT NULL,
+  tries_left INTEGER NOT NULL CHECK (tries_left BETWEEN 0 AND 5),
+  owner_pid  INTEGER NOT NULL              -- `pair` process; row ignored if it is dead
+) STRICT;
+
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+```
+
+What is stored, and why:
+- Pairing secret: raw on both sides. HMAC proofs need the key itself; a hash cannot sign.
+- Pairing code: only a salted sha256, deleted on success, expiry or exit. Never the code.
+- Re-pair of a known controller (code or `--adopt`): `INSERT ... ON CONFLICT(controller_id) DO UPDATE` replaces name, secret, how, paired_at.
+- `settings`: key-value on purpose: a few UI/instance preferences, read whole, never queried or joined. Anything queried gets its own table.
+
+Later data, without rework: new tables in later migrations on `controller.db`, e.g. `harness_sessions(id TEXT PK, worker_ref TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE, ...)` and `runs(id INTEGER PK, session_id REFERENCES harness_sessions(id), started_at, ...)` plus an index on `(worker_ref, started_at)`.
+Big logs and transcripts go in files next to the db, referenced by path; the db keeps only metadata.
+
+## 9. Browser app (minimum)
 
 | Screen | Content |
 |---|---|
-| Workers list | name, SSH target, kind, status badge (offline / connecting / needs pairing / connected / error), "Add worker" |
-| Add worker | name, SSH target (`user@host` or ssh config alias), optional port. Discovery: later (step 7 offers ssh config hosts as suggestions) |
+| Workers list | name, SSH target, kind, status badge (offline / connecting / installing / needs pairing / connected / error), "Add worker" |
+| Add worker | name, SSH target (`user@host` or ssh config alias), optional port. Discovery: later (step 7c offers ssh config hosts as suggestions) |
 | Pair | shown when status is `needs pairing`: hint "run `software-factory pair` on <host>", code field, error with tries left |
-| Worker detail | `system.info` card + Refresh, last error (ssh stderr), Retry now, Remove |
+| Worker detail | `system.info` card + Refresh, install progress line, last error (ssh stderr / install output), Retry now, Remove |
 
-## 8. Storage **(proposal)**
-
-JSON files as in section 3 and 6. No database: a few dozen rows, read whole at start, written on change. Versioned with `"version": 1`.
-
-## 9. Build order
+## 10. Build order
 
 Each step runs and shows something. Files are new unless marked (edit).
 
 | # | Step | Files | Visible | Parallel |
 |---|---|---|---|---|
 | 1 | Groundwork: extract dispatcher, instance id, state dirs, atomic 0600 JSON | `src/cli/rpc.ts`, `src/cli/state.ts`, `server.ts` (edit), `protocol.ts` (edit) | app works as before | - |
+| 1b | SQLite: `openDb`, pragmas, perms, migrations, both schemas (section 8). Drop the step-1 JSON helper if nothing uses it | `src/cli/db.ts`, `src/cli/schema.ts` | db files appear with 0600 | - |
 | 2 | Worker daemon: `worker serve/ensure/stop`, socket WS, hello/auth/ready, `system.info` | `src/cli/worker/{main,serve,ensure,auth,handlers}.ts`, `main.ts` (edit) | `worker ensure` prints `SF-ENSURE ...` | with 3 |
-| 3 | Browser UI shell: list, add form, detail; `workers.list/add/remove` on `workers.json` (no SSH yet) | `src/cli/nodes/registry.ts`, `handlers.ts` (edit), `src/web/{Workers,AddWorker,WorkerDetail}.tsx`, `App.tsx` (edit), `connection.ts` (edit) | add/remove workers, status "offline" | with 2 |
-| 4 | SSH link: master, ensure, tunnel, WS client, backoff, `workers.status` event | `src/cli/nodes/{ssh,link}.ts`, `registry.ts` (edit) | test with target `localhost`: status reaches "needs pairing" | - |
+| 3 | Browser UI shell: list, add form, detail; `workers.list/add/remove` on `controller.db` (no SSH yet) | `src/cli/nodes/registry.ts`, `handlers.ts` (edit), `src/web/{Workers,AddWorker,WorkerDetail}.tsx`, `App.tsx` (edit), `connection.ts` (edit) | add/remove workers, status "offline" | with 2 |
+| 4 | SSH link: master, probe, Bun install, ensure, tunnel, WS client, backoff, `workers.status` event | `src/cli/nodes/{ssh,link,install}.ts`, `registry.ts` (edit) | target `localhost`: status reaches "needs pairing"; with `~/.bun` moved away, "installing Bun" first | - |
 | 5 | Pairing: `pair` command, pair message, `workers.pair`, Pair screen | `worker/pair.ts`, `worker/auth.ts` (edit), `link.ts` (edit), `src/web/PairDialog.tsx` | type code, status "connected" | - |
 | 6 | Proof call: `workers.call`, result validation, system info card | `registry.ts`, `connection.ts`, `WorkerDetail.tsx` (edits) | hostname, OS, uptime shown | - |
 | 7a | Unpair both ways, `controllers` / `unpair` commands | `worker/main.ts`, `handlers.ts`, `WorkerDetail.tsx` (edits) | Remove button unpairs | with 7b, 7c |
 | 7b | Dev sync: rsync/tar, deps, `--dev` start, auto-pair, idle exit, sweep, cleanup | `src/cli/nodes/dev-sync.ts`, `dev.ts` (edit), `worker/ensure.ts` (edit) | edit a worker handler on dev box, detail shows new `startedAt` | with 7a, 7c |
 | 7c | ssh config host suggestions in Add form | `src/cli/nodes/ssh-config.ts`, `AddWorker.tsx` (edit) | dropdown of hosts | with 7a, 7b |
-| 8 | Docs: CLAUDE.md commands, architecture, invariants; decisions rows | `CLAUDE.md`, `docs/decisions.md` | - | after all |
+| 8 | Docs: CLAUDE.md commands, architecture, invariants | `CLAUDE.md` | - | after all |
 
 Steps 4-7 can be checked by hand with `localhost` as SSH target (needs sshd + key locally). No tests (project rule).
 
-## 10. Security
+## 11. Security
 
 New invariants for CLAUDE.md:
-- The worker never listens on a network address: Unix socket in a 0700 dir (or 127.0.0.1 if TCP is chosen).
+- The worker never listens on a network address: Unix socket in a 0700 dir.
 - Worker WS rejects any request with an `Origin` header and any Host other than `sf-worker`.
 - Controller and worker prove a shared 256-bit per-pair secret both ways by HMAC over fresh nonces; the secret is never sent after pairing; compares are constant time.
-- Pairing is open only while `pair` runs; 40-bit code, stored only as a hash, 5 tries per code, 1 try/s, 15 min max.
-- Credential files are 0600 in 0700 dirs, written atomically.
+- Pairing is open only while `pair` runs; 40-bit code, stored only as a salted hash, 5 tries per code, 1 try/s, 15 min max.
+- Databases are 0600 (incl. `-wal`/`-shm`) in 0700 dirs, `secure_delete` on.
 - No secret on any command line, local or remote; auto-pair secrets go over SSH stdin.
 - `ssh` always runs with `BatchMode=yes`; the target is validated and placed after `--`; no user input in remote commands; host key checking is never weakened.
+- Bun is installed only from `https://bun.sh/install` over HTTPS, version pinned, as the SSH user; never with sudo.
 - The controller validates everything a worker sends (messages and results) with Zod; `workers.call` params are validated at the controller and again at the worker.
-
-Threats considered:
 
 | Threat | Answer |
 |---|---|
-| Other local user on the worker host | Socket in 0700 dir; plus pair secret |
+| Other local user on the worker host | Socket and db in 0700 dirs; plus pair secret |
 | Other local user on the controller host (forwarded loopback port) | Needs the pair secret (HMAC) |
 | Another person's controller on a shared account | Pairing needs the code on the worker's screen (consent; same-account file access is out of scope) |
 | Stale or squatting worker listener | Worker proves the secret before the controller trusts it |
 | Code brute force | 40 bits, 5 tries per code, 1 try/s |
-| Network attacker | SSH encryption and host keys (user's known_hosts) |
+| Network attacker | SSH encryption and host keys (user's known_hosts); install script over HTTPS |
 | Compromised worker | Results validated; worker cannot call controller methods |
 | ssh option or shell injection | Target regex, `--`, fixed remote commands |
 | Leaked dev processes / folders | Idle exit 10 min, 7-day sweep |
 
 ## Open questions
 
-1. Worker listener: **Unix socket in a 0700 dir** (rec) / 127.0.0.1 TCP port. Socket blocks other local users by file permissions and removes port guessing; OpenSSH forwards to it with `-L port:/path`.
-2. Storage: **JSON files, 0600, under `~/.local/state/software-factory/<instance>/`** (rec) / SQLite / secrets in OS keychain. Tiny data, same protection as SSH keys, no new dependency.
-3. Dev workers: **auto-pair over SSH when the controller launched them** (rec) / always type a code. Same trust as SSH access itself; avoids a code per worktree.
-4. Installed worker start: **controller starts it on demand over SSH, it keeps running** (rec) / systemd user service / user starts it by hand. Zero setup; a service can come later.
-5. SSH auth: **keys or agent only, fail with a hint on password or unknown host key** (rec) / password prompt in the browser. Keeps passwords out of our code.
-6. Bun on workers: **user installs Bun (clear error if missing)** (rec) / controller installs Bun / ship a `bun build --compile` binary. Smallest build now.
+1. How `software-factory` itself gets onto an installed worker (decision 18 covers Bun): **controller copies its own build (`bun build` bundle) to `~/.local/share/software-factory/<version>/` over SSH, like dev sync** (rec) / `bun add -g <npm package>` (needs a published package) / user installs it. No registry needed, versions always match.

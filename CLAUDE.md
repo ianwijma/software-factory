@@ -35,7 +35,9 @@ Do these in order, without being asked:
 | `bun run start` | Run the CLI against `dist/web` |
 | `bun run typecheck` | `tsc --noEmit` |
 | `software-factory` | Controller + browser app. Always also starts and links a built-in local worker; Ctrl+C / SIGTERM stops that worker too (not one the user started with `worker`) |
-| `software-factory worker [--new-code]` | User-facing, on a worker machine. Starts the daemon detached; while unpaired shows a pairing code and waits. `--new-code` pairs another controller |
+| `software-factory worker [--new-code] [--json]` | User-facing, on a worker machine. Starts the daemon detached; while unpaired shows a pairing code and waits. `--new-code` pairs another controller; `--json` prints one JSON object per line (read `"event":"code"`) |
+| `software-factory add <ssh-target> [--code - \| --code <code>] [--name n]` | Controller side, no browser: adds, prepares and pairs a worker (agents: code on stdin with `--code -`, never on the command line). Exit 0 paired+connected, 2 needs pairing, 1 error |
+| `software-factory workers [--json]` / `remove <name-or-target>` | Lists / unpairs and removes workers. All three (and `--dev`) use the running controller via `control.sock`, else act on the database and exit |
 | `software-factory controllers` | Lists the controllers paired with this worker |
 | `software-factory unpair <id\|--all>` | Removes paired controllers |
 | `worker serve\|ensure\|stop` | Internal (controller runs them, over SSH or locally). `serve` = daemon, `ensure` = start it and print `SF-ENSURE {...}` (`--adopt`: secret on stdin), `stop` = stop it |
@@ -48,6 +50,7 @@ Do these in order, without being asked:
 
 - `src/cli`: Bun CLI. `main.ts` starts `server.ts` (HTTP + `/ws`), opens the browser, handles shutdown. `handlers.ts` implements the methods.
 - `src/cli/rpc.ts`: shared request handling (known method, Zod params, handler, response), generic over a method table. `server.ts` uses it for the browser link; the controller-to-worker link will too.
+- `src/cli/console.ts` (`add`/`workers`/`remove`) and `src/cli/control.ts` (the controller's `control.sock` server and client): console worker management on the same registry code as the browser.
 - `src/cli/state.ts`: instance id (`main`, or `dev-` + 10 hex of sha256(hostname:checkout realpath) with `--dev`) and the per-instance state folder `$XDG_STATE_HOME` (default `~/.local/state`)`/software-factory/<id>/`, mode 0700, made at start. Holds `controller.db` and `worker.db`.
 - `src/web`: React app (Vite root). `connection.ts` is the single WebSocket client; UI calls `connection.request(...)`.
 - `src/shared/protocol.ts`: wire types imported by both sides, so a protocol change type-checks both ends.
@@ -107,6 +110,7 @@ Everything the browser sends is validated in `server.ts` `onMessage` (message sh
 Controller-worker link:
 - Unix sockets only (0600, in 0700 dirs); no TCP, so no other local user can reach a worker (`Bun.listen({unix})` in `worker/serve.ts`).
 - Both sides prove a per-pair 256-bit secret by HMAC over fresh nonces, constant time; the secret is not sent after pairing. The controller stores it only after the worker's `ready` proof checks out.
+- `control.sock` (console commands to a running controller) is a Unix socket in the 0700 state folder, limited to `workers.list|add|pair|remove|retry`. The pairing code never goes on a command line: `--code -` (stdin) or the environment.
 - Pairing is open only while `worker` shows a code: stored as a salted hash, 5 tries, 1 try/s, 15 min.
 - Databases are 0600 (with `-wal`/`-shm`) in 0700 dirs, `secure_delete` on.
 - No secret on any command line; adopt sends it over stdin.

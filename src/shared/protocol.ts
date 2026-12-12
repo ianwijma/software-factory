@@ -90,6 +90,8 @@ export const events = {
     detail: z.string().optional(),
     error: z.string().optional(),
   }),
+  // The worker list or a pairing changed (also from a console command): load `workers.list` again.
+  "workers.changed": z.object({}),
   // A worker event, validated against `workerEvents` and wrapped by the controller.
   "worker.event": z.object({ id: z.string(), name: z.string(), data: z.unknown() }),
 };

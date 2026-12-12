@@ -113,6 +113,8 @@ class Connection {
       else waiting?.reject(new Error(message.error));
     } else if (message.name === "clients") {
       this.update({ clients: message.data.count });
+    } else if (message.name === "workers.changed") {
+      void this.refreshWorkers().catch(() => {});
     } else if (message.name === "workers.status") {
       const { id, status, detail, error } = message.data;
       const workers = this.state.workers?.map((worker) => {

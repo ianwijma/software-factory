@@ -84,6 +84,13 @@ Later connections (mutual, secret never sent again):
 
 Unpair: browser "Remove" calls `unpair` on the worker (deletes its row), then deletes the local row. If the worker is offline, local delete only. On the worker: `software-factory unpair <id|--all>`.
 
+Console (decision 29): `software-factory add <ssh-target> [--code - | --code <code>] [--name <name>]`, `workers [--json]` and `remove <name-or-target>` do what the browser's "Add worker", "enter code" and "Remove" do, through the same registry and link code (no second pairing implementation). Instance: `--dev` selects the dev instance, else `main`.
+- A controller runs for the instance: the command talks to it over `control.sock` (Unix socket in the 0700 state folder; same newline JSON and handlers as the browser, only `workers.list|add|pair|remove|retry`). The registry broadcasts `workers.changed`, so open browser tabs reload the list at once.
+- No controller: the command opens `controller.db`, runs the registry and the link in its own process until the worker is `connected` or `needs-pairing` (and pairs), then exits. Remote worker daemons keep running; `workers` then shows stored pairing with status `offline`.
+- Code input: `--code -` reads stdin (the form for agents), `--code <code>` shows in `ps`, `SOFTWARE_FACTORY_PAIRING_CODE` is the fallback. The code is never printed. Wrong codes go through the same `pair` path and tries counter as the browser.
+- `software-factory worker --json` prints one JSON object per line (`{"event":"code","code":"ABCD-EFGH",...}`, `paired`, `expired`, `already-paired`) so an agent can read the code. It is printed only on the worker's own stdout.
+- Exit codes of `add`: 0 paired and connected, 2 needs pairing (prints the next command), 1 error.
+
 What pairing adds on top of SSH: see the threats table in section 11.
 
 ## 5. Wire protocol

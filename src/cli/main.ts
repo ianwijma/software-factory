@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../../package.json" with { type: "json" };
+import { startControlServer } from "./control.ts";
 import { createHandlers } from "./handlers.ts";
 import { WorkerRegistry } from "./nodes/registry.ts";
 import { openBrowser } from "./open-browser.ts";
@@ -21,6 +22,11 @@ if (process.argv[2] === "controllers" || process.argv[2] === "unpair") {
   process.exit(0);
 }
 
+// `add`, `workers` and `remove` manage this instance's workers from the console (no browser).
+if (process.argv[2] === "add" || process.argv[2] === "workers" || process.argv[2] === "remove") {
+  await import("./console.ts"); // runs on import and exits
+}
+
 /** How long to wait for the opened browser to authenticate before printing a hint. */
 const BROWSER_CONNECT_HINT_MS = 10_000;
 
@@ -34,16 +40,34 @@ Usage: software-factory [options]
                 per checkout in 4000-4999, the next free one if taken)
   -h, --help    Show this help
 
+Manage this instance's workers from the console, without the browser (an agent
+can pair a machine this way). They use the running controller when there is one
+(its browser app shows the change at once), else they act on the database and exit:
+
+  software-factory add <ssh-target> [--code - | --code <code>] [--name <name>] [--dev]
+                Adds the machine, prepares it over SSH (copies the tool, installs
+                Bun if missing, starts the worker) and pairs it when a code is given.
+                Exit 0 only when paired and connected; 2 when it needs a code.
+                Agents: pipe the code on stdin (\`--code -\`). \`--code <code>\` shows
+                in \`ps\`; the environment variable SOFTWARE_FACTORY_PAIRING_CODE also works.
+  software-factory workers [--json] [--dev]
+                Lists the workers with their status.
+  software-factory remove <name-or-target> [--dev]
+                Unpairs and removes a worker.
+
 In an SSH session (SSH_CONNECTION set) no browser is opened; the command for an
 SSH tunnel to run on your own machine is printed under the link.
 
 On a machine you want to use as a worker (not the one running the app):
 
-  software-factory worker [--new-code] [--instance <id>]
+  software-factory worker [--new-code] [--json] [--instance <id>]
                 Starts the worker in the background and shows a pairing code.
-                Add the machine in the browser app and type the code there.
+                Add the machine in the browser app and type the code there,
+                or use \`software-factory add\` below.
                 When already paired it only lists the controllers;
-                --new-code shows a code to pair another controller.
+                --new-code shows a code to pair another controller;
+                --json prints one JSON object per line (the code is in the
+                {"event":"code","code":"ABCD-EFGH",...} line) for scripts and agents.
 
   software-factory controllers [--instance <id>]
                 Lists the controllers paired with this worker.
@@ -126,12 +150,17 @@ async function runCli() {
     },
   });
 
+  // Console commands (`add`, `workers`, `remove`) reach this controller over a Unix socket in the state folder.
+  const stopControl = await startControlServer(instance, createHandlers(registry));
+
   registry.setStatusListener((change) => server.broadcast("workers.status", change));
+  registry.setChangeListener(() => server.broadcast("workers.changed", {}));
   registry.setEventListener((event) => server.broadcast("worker.event", event));
   registry.start();
 
   async function shutdown() {
     await opened?.cleanup();
+    stopControl();
     await server.stop();
     await registry.stop(); // closes sockets and ssh masters; stops the local worker (normal mode); remote daemons keep running
     process.exit(0);

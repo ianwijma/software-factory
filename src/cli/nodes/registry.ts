@@ -53,6 +53,11 @@ export class WorkerRegistry {
 
   private unwatch?: () => void;
 
+  /** Console commands print their own progress; the status log lines are for the controller's terminal. */
+  quiet = false;
+
+  private onChange: () => void = () => {};
+
   /** Dev clean stop: stops every worker daemon (managed and local), then the links. Plain `stop()` leaves the daemons running. */
   async stopWorkers() {
     this.unwatch?.();
@@ -93,6 +98,11 @@ export class WorkerRegistry {
     await link.pair(code);
   }
 
+  /** Starts the link of one stored worker if it has none (console commands without a running controller). */
+  connect(id: string) {
+    if (!this.links.has(id)) this.startLink(id);
+  }
+
   /** Skips the backoff wait of a worker's link. */
   retry(id: string) {
     const link = this.links.get(id);
@@ -123,9 +133,11 @@ export class WorkerRegistry {
         },
         savePairing: (workerId, secret) => {
           this.db.query("UPDATE workers SET worker_id = ?, secret = ?, paired_at = ? WHERE id = ?").run(workerId, Buffer.from(secret), Date.now(), id);
+          this.onChange();
         },
         clearPairing: () => {
           this.db.query("UPDATE workers SET worker_id = NULL, secret = NULL, paired_at = NULL WHERE id = ?").run(id);
+          this.onChange();
         },
         onEvent: (name, data) => {
           if (this.links.get(id) === link) this.onWorkerEvent({ id, name, data });
@@ -139,6 +151,11 @@ export class WorkerRegistry {
   /** Sets the callback that runs on every status change (the server's broadcast is wired in after it starts). */
   setStatusListener(listener: (change: StatusChange) => void) {
     this.onStatus = listener;
+  }
+
+  /** Sets the callback that runs when a worker is added or removed, or a pairing is saved or cleared. */
+  setChangeListener(listener: () => void) {
+    this.onChange = listener;
   }
 
   /** Sets the callback that runs on every validated worker event. */
@@ -185,6 +202,7 @@ export class WorkerRegistry {
       .query("INSERT INTO workers (id, name, ssh_target, ssh_port, kind, added_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, target, port ?? null, this.devFake(target)?.kind ?? (this.dev ? "managed" : "installed"), Date.now());
     this.startLink(id);
+    this.onChange();
     return this.list().find((worker) => worker.id === id)!;
   }
 
@@ -196,13 +214,15 @@ export class WorkerRegistry {
     if (row.paired_at !== null) await this.links.get(id)?.call("pairing.forget", {}).catch(() => {});
     const link = this.links.get(id);
     this.links.delete(id);
-    void link?.stop();
     this.db.query("DELETE FROM workers WHERE id = ?").run(id);
     this.statuses.delete(id);
+    this.onChange();
+    // Wait (briefly) for the ssh master to close, so a console command that exits right after leaves nothing behind.
+    if (link) await Promise.race([link.stop().catch(() => {}), Bun.sleep(5000)]);
   }
 
   setStatus(id: string, status: WorkerStatus, detail?: string, error?: string) {
-    console.log(`worker ${id}: ${status}${detail ? ` (${detail})` : ""}${error ? ` - ${error.split("\n")[0]}` : ""}`);
+    if (!this.quiet) console.log(`worker ${id}: ${status}${detail ? ` (${detail})` : ""}${error ? ` - ${error.split("\n")[0]}` : ""}`);
     this.statuses.set(id, { status, detail, error });
     this.onStatus({ id, status, ...(detail !== undefined && { detail }), ...(error !== undefined && { error }) });
   }

@@ -14,5 +14,11 @@ Append only. Newest at the bottom.
 | 10 | 2026-12-12 | Parallel agent threads: one fully separate instance per git worktree (own controller, port, secret, and own code copy and worker process on each remote machine). | `docs/spec-nodes.md` |
 | 11 | 2026-12-12 | Dev code sync: the controller copies changed files to workers over SSH; the worker restarts itself. | `docs/spec-nodes.md` |
 | 12 | 2026-12-12 | Viewing the dev box's browser app from another machine: SSH tunnel; the app stays loopback-only. | `src/cli/dev.ts`, `src/cli/main.ts` |
+| 13 | 2026-12-12 | A worker listens on a Unix socket in a folder only the user can open, not on a TCP port. | `docs/spec-nodes.md` |
+| 14 | 2026-12-12 | Saved data (workers, pairing keys) lives in a SQLite database, not JSON files. Schema still to be confirmed. | `docs/spec-nodes.md` |
+| 15 | 2026-12-12 | Dev workers started by the controller over SSH are paired automatically; installed workers need the pairing code. | `docs/spec-nodes.md` |
+| 16 | 2026-12-12 | The controller starts a paired worker over SSH when needed; no service on the worker machine. | `docs/spec-nodes.md` |
+| 17 | 2026-12-12 | SSH login uses keys or the agent only; the tool never handles SSH passwords. | `docs/spec-nodes.md` |
+| 18 | 2026-12-12 | Tools missing on a worker (for example Bun) are installed by the tool itself, automatically. | `docs/spec-nodes.md` |
 | 6 | 2026-12-12 | No tests by default; only end-to-end tests are allowed. The existing server and opener tests were deleted. | `CLAUDE.md` |
 | 5 | 2026-12-12 | Request validation: everything the browser sends is checked at runtime with Zod schemas in the shared protocol file; types are derived from the schemas. | `src/shared/protocol.ts`, `src/cli/server.ts` |

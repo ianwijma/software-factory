@@ -7,12 +7,12 @@ import {
   clientMessage,
   type EventName,
   type Events,
-  type MethodName,
   methods,
   type ServerMessage,
   type SystemInfo,
 } from "../shared/protocol.ts";
 import { handlers } from "./handlers.ts";
+import { handleRequest, invalidMessageResponse } from "./rpc.ts";
 import { createToken, securityHeaders, tokenMatches } from "./security.ts";
 
 interface SocketData {
@@ -107,28 +107,12 @@ export function startServer(options: ServerOptions): AppServer {
     }
 
     if (!parsed.success) {
-      // Answer only if there is a numeric id to answer to. Never echo the input.
-      const id = (json as { id?: unknown } | null)?.id;
-      if (typeof id === "number") send(ws, { type: "response", id, ok: false, error: "Invalid message" });
+      const answer = invalidMessageResponse(json);
+      if (answer) send(ws, answer);
       return;
     }
     if (parsed.data.type !== "request") return;
-    const { id, method, params } = parsed.data;
-    if (!Object.hasOwn(handlers, method) || !Object.hasOwn(methods, method)) {
-      return send(ws, { type: "response", id, ok: false, error: `Unknown method: ${method}` });
-    }
-    const name = method as MethodName;
-    const checked = methods[name].params.safeParse(params);
-    if (!checked.success) {
-      return send(ws, { type: "response", id, ok: false, error: "Invalid params" });
-    }
-    try {
-      const handler = handlers[name] as (p: unknown) => unknown;
-      send(ws, { type: "response", id, ok: true, result: await handler(checked.data) });
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      send(ws, { type: "response", id, ok: false, error: text });
-    }
+    send(ws, await handleRequest(methods, handlers, parsed.data));
   }
 
   const server = Bun.serve({

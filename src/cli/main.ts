@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import packageJson from "../../package.json" with { type: "json" };
 import { openBrowser } from "./open-browser.ts";
 import { startServer } from "./server.ts";
+import { ensureStateDir, instanceId } from "./state.ts";
 
 /** How long to wait for the opened browser to authenticate before printing a hint. */
 const BROWSER_CONNECT_HINT_MS = 10_000;
@@ -66,6 +67,11 @@ async function runCli() {
     }
     dev = { token: env.token, port: env.port, origin: env.origin };
   }
+
+  // Which instance this is, and its private state folder (0700). Nothing is stored in it yet.
+  const instance = instanceId(!!dev);
+  const stateFolder = ensureStateDir(instance);
+  console.log(`Instance ${instance}, state ${stateFolder}`);
 
   const webDir = resolve(import.meta.dir, "../../dist/web");
   if (!dev && !(await Bun.file(resolve(webDir, "index.html")).exists())) {

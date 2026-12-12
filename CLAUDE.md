@@ -36,6 +36,8 @@ Do these in order, without being asked:
 ## Architecture
 
 - `src/cli`: Bun CLI. `main.ts` starts `server.ts` (HTTP + `/ws`), opens the browser, handles shutdown. `handlers.ts` implements the methods.
+- `src/cli/rpc.ts`: shared request handling (known method, Zod params, handler, response), generic over a method table. `server.ts` uses it for the browser link; the controller-to-worker link will too.
+- `src/cli/state.ts`: instance id (`main`, or `dev-` + 10 hex of sha256(hostname:checkout realpath) with `--dev`) and the per-instance state folder `$XDG_STATE_HOME` (default `~/.local/state`)`/software-factory/<id>/`, mode 0700, made at start. Nothing is stored in it yet.
 - `src/web`: React app (Vite root). `connection.ts` is the single WebSocket client; UI calls `connection.request(...)`.
 - `src/shared/protocol.ts`: wire types imported by both sides, so a protocol change type-checks both ends.
 

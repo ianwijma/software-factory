@@ -5,6 +5,7 @@ import type {
   Methods,
   ServerMessage,
   SystemInfo,
+  WorkerInfo,
 } from "../shared/protocol.ts";
 
 export type Status = "connecting" | "connected" | "reconnecting" | "unauthorized" | "no-token";
@@ -13,6 +14,8 @@ export interface ConnectionState {
   status: Status;
   info?: SystemInfo;
   clients: number;
+  /** The workers, with live status; undefined until the first list arrives. */
+  workers?: WorkerInfo[];
 }
 
 const STORAGE_KEY = "software-factory.token";
@@ -67,6 +70,12 @@ class Connection {
     });
   }
 
+  /** Loads the worker list again. Status events keep it current after that. */
+  async refreshWorkers() {
+    const { workers } = await this.request("workers.list", {});
+    this.update({ workers });
+  }
+
   private open() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     this.ws = ws;
@@ -87,6 +96,7 @@ class Connection {
       this.instance = message.instance;
       this.attempts = 0;
       this.update({ status: "connected", info: message.info });
+      void this.refreshWorkers().catch(() => {});
     } else if (message.type === "response") {
       const waiting = this.pending.get(message.id);
       this.pending.delete(message.id);
@@ -94,6 +104,14 @@ class Connection {
       else waiting?.reject(new Error(message.error));
     } else if (message.name === "clients") {
       this.update({ clients: message.data.count });
+    } else if (message.name === "workers.status") {
+      const { id, status, detail, error } = message.data;
+      const workers = this.state.workers?.map((worker) => {
+        if (worker.id !== id) return worker;
+        const { detail: _d, error: _e, ...rest } = worker;
+        return { ...rest, status, ...(detail !== undefined && { detail }), ...(error !== undefined && { error }) };
+      });
+      this.update({ workers });
     }
   }
 

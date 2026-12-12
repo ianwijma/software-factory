@@ -2,9 +2,18 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../../package.json" with { type: "json" };
+import { createHandlers } from "./handlers.ts";
+import { WorkerRegistry } from "./nodes/registry.ts";
 import { openBrowser } from "./open-browser.ts";
+import { openControllerDb } from "./schema.ts";
 import { startServer } from "./server.ts";
 import { ensureStateDir, instanceId } from "./state.ts";
+
+// `software-factory worker ...` is the worker daemon's own CLI; it never starts the browser app.
+if (process.argv[2] === "worker") {
+  await import("./worker/main.ts"); // runs on import; `serve` never returns
+  process.exit(0);
+}
 
 /** How long to wait for the opened browser to authenticate before printing a hint. */
 const BROWSER_CONNECT_HINT_MS = 10_000;
@@ -83,10 +92,13 @@ async function runCli() {
   let connected = false;
   let opened: Awaited<ReturnType<typeof openBrowser>>;
 
+  const registry = new WorkerRegistry(openControllerDb(instance), !!dev);
+
   const server = startServer({
     webDir: dev ? undefined : webDir,
     port: dev?.port ?? port ?? 0,
     token: dev?.token,
+    handlers: createHandlers(registry),
     info: { version: packageJson.version, pid: process.pid, cwd: process.cwd() },
     onClientCount(count) {
       if (count === 0) return;
@@ -94,6 +106,8 @@ async function runCli() {
       void opened?.cleanup().catch(() => {});
     },
   });
+
+  registry.setStatusListener((change) => server.broadcast("workers.status", change));
 
   async function shutdown() {
     await opened?.cleanup();

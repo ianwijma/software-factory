@@ -1,5 +1,8 @@
 import { useState, useSyncExternalStore } from "react";
+import { AddWorker } from "./AddWorker.tsx";
 import { connection, type Status } from "./connection.ts";
+import { WorkerDetail } from "./WorkerDetail.tsx";
+import { Workers } from "./Workers.tsx";
 
 const LABELS: Record<Status, string> = {
   connecting: "Connecting…",
@@ -15,9 +18,12 @@ const HINTS: Partial<Record<Status, string>> = {
   "no-token": "Open the link the CLI printed in your terminal.",
 };
 
+type View = { name: "list" } | { name: "add" } | { name: "detail"; id: string };
+
 export function App() {
-  const { status, info, clients } = useSyncExternalStore(connection.subscribe, connection.getState);
+  const { status, info, clients, workers } = useSyncExternalStore(connection.subscribe, connection.getState);
   const [ping, setPing] = useState<string>();
+  const [view, setView] = useState<View>({ name: "list" });
 
   async function sendPing() {
     try {
@@ -38,7 +44,17 @@ export function App() {
 
       {HINTS[status] && <p className="hint">{HINTS[status]}</p>}
 
-      {status === "connected" && info && (
+      {status === "connected" && view.name === "add" && (
+        <AddWorker onDone={(id) => setView({ name: "detail", id })} onCancel={() => setView({ name: "list" })} />
+      )}
+      {status === "connected" && view.name === "detail" && (
+        <WorkerDetail worker={workers?.find((w) => w.id === view.id)} onBack={() => setView({ name: "list" })} />
+      )}
+      {status === "connected" && view.name === "list" && (
+        <Workers workers={workers} onAdd={() => setView({ name: "add" })} onOpen={(id) => setView({ name: "detail", id })} />
+      )}
+
+      {status === "connected" && info && view.name === "list" && (
         <>
           <dl>
             <dt>Version</dt>

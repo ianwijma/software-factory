@@ -11,17 +11,56 @@ const systemInfo = z.object({
 });
 export type SystemInfo = z.infer<typeof systemInfo>;
 
+export const workerStatuses = ["offline", "connecting", "installing", "needs-pairing", "connected", "error"] as const;
+const workerStatus = z.enum(workerStatuses);
+export type WorkerStatus = z.infer<typeof workerStatus>;
+
+const workerInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["local", "installed", "managed"]),
+  sshTarget: z.string().nullable(),
+  sshPort: z.number().nullable(),
+  paired: z.boolean(),
+  status: workerStatus,
+  detail: z.string().optional(),
+  error: z.string().optional(),
+});
+export type WorkerInfo = z.infer<typeof workerInfo>;
+
 /** Requests the browser can make: a params and a result schema per method. Implemented in src/cli/handlers.ts. */
 export const methods = {
   ping: {
     params: z.strictObject({ sentAt: z.number() }),
     result: z.object({ sentAt: z.number(), receivedAt: z.number() }),
   },
+  "workers.list": {
+    params: z.strictObject({}),
+    result: z.object({ workers: z.array(workerInfo) }),
+  },
+  "workers.add": {
+    params: z.strictObject({
+      name: z.string(),
+      sshTarget: z.string(),
+      sshPort: z.number().int().optional(),
+    }),
+    result: z.object({ worker: workerInfo }),
+  },
+  "workers.remove": {
+    params: z.strictObject({ id: z.string() }),
+    result: z.object({}),
+  },
 };
 
 /** Messages the CLI pushes to every connected tab: one data schema per event. */
 export const events = {
   clients: z.object({ count: z.number() }),
+  "workers.status": z.object({
+    id: z.string(),
+    status: workerStatus,
+    detail: z.string().optional(),
+    error: z.string().optional(),
+  }),
 };
 
 export type MethodName = keyof typeof methods;

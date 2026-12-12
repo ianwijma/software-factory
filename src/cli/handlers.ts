@@ -1,12 +1,21 @@
 import type { Methods } from "../shared/protocol.ts";
+import type { WorkerRegistry } from "./nodes/registry.ts";
 
-type Handlers = {
+export type Handlers = {
   [M in keyof Methods]: (
     params: Methods[M]["params"],
   ) => Methods[M]["result"] | Promise<Methods[M]["result"]>;
 };
 
 /** One function per method in the protocol. Only authenticated tabs reach these. */
-export const handlers: Handlers = {
-  ping: ({ sentAt }) => ({ sentAt, receivedAt: Date.now() }),
-};
+export function createHandlers(registry: WorkerRegistry): Handlers {
+  return {
+    ping: ({ sentAt }) => ({ sentAt, receivedAt: Date.now() }),
+    "workers.list": () => ({ workers: registry.list() }),
+    "workers.add": (params) => ({ worker: registry.add(params) }),
+    "workers.remove": ({ id }) => {
+      registry.remove(id);
+      return {};
+    },
+  };
+}

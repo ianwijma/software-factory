@@ -11,7 +11,7 @@ import {
   type ServerMessage,
   type SystemInfo,
 } from "../shared/protocol.ts";
-import { handlers } from "./handlers.ts";
+import type { Handlers } from "./handlers.ts";
 import { handleRequest, invalidMessageResponse } from "./rpc.ts";
 import { createToken, securityHeaders, tokenMatches } from "./security.ts";
 
@@ -38,6 +38,8 @@ export interface ServerOptions {
   /** How many sockets may wait to authenticate at once (default 16). */
   maxUnauthedSockets?: number;
   info: SystemInfo;
+  /** One handler per protocol method. */
+  handlers: Handlers;
   /** Dev supervisor only: use this token instead of making a new one, so a restart keeps the open tab. */
   token?: string;
   /** Called with the number of authenticated clients whenever it changes. */
@@ -112,7 +114,7 @@ export function startServer(options: ServerOptions): AppServer {
       return;
     }
     if (parsed.data.type !== "request") return;
-    send(ws, await handleRequest(methods, handlers, parsed.data));
+    send(ws, await handleRequest(methods, options.handlers, parsed.data));
   }
 
   const server = Bun.serve({

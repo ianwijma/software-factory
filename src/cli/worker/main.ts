@@ -28,7 +28,7 @@ export async function runWorker(args: string[]): Promise<void> {
     if (values["new-code"] && command !== undefined) throw new Error("--new-code only works with `software-factory worker`");
 
     if (command === undefined) await runPair({ instance, newCode: values["new-code"] });
-    else if (command === "serve") await serveWorker(instance);
+    else if (command === "serve") await serveWorker(instance, { dev: values.dev });
     else if (command === "ensure") await runEnsure({ instance, dev: values.dev, adopt: values.adopt });
     else await runStop(instance);
   } catch (error) {

@@ -15,6 +15,12 @@ if (process.argv[2] === "worker") {
   process.exit(0);
 }
 
+// `controllers` and `unpair` manage the paired controllers of this machine's worker.
+if (process.argv[2] === "controllers" || process.argv[2] === "unpair") {
+  await import("./worker/controllers.ts");
+  process.exit(0);
+}
+
 /** How long to wait for the opened browser to authenticate before printing a hint. */
 const BROWSER_CONNECT_HINT_MS = 10_000;
 
@@ -38,6 +44,11 @@ On a machine you want to use as a worker (not the one running the app):
                 Add the machine in the browser app and type the code there.
                 When already paired it only lists the controllers;
                 --new-code shows a code to pair another controller.
+
+  software-factory controllers [--instance <id>]
+                Lists the controllers paired with this worker.
+  software-factory unpair <controllerId|--all> [--instance <id>]
+                Removes a paired controller (or all); it must pair again.
 `;
 
 const { values } = parseArgs({
@@ -131,6 +142,8 @@ async function runCli() {
   if (dev) {
     // The supervisor owns the token, Vite, the link and the browser tab.
     server.allowOrigin(dev.origin);
+    // SIGUSR2 = "final stop" from the supervisor (Ctrl+C): stop every worker daemon too. A `bun --watch` restart does not send it.
+    process.on("SIGUSR2", () => void registry.stopWorkers().finally(shutdown));
     console.log(`CLI (re)started, pid ${process.pid}`);
     return;
   }

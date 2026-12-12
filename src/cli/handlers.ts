@@ -15,8 +15,8 @@ export function createHandlers(registry: WorkerRegistry): Handlers {
     "workers.list": () => ({ workers: registry.list() }),
     "workers.add": (params) => ({ worker: registry.add(params) }),
     "workers.sshHosts": () => ({ hosts: readSshHosts() }),
-    "workers.remove": ({ id }) => {
-      registry.remove(id);
+    "workers.remove": async ({ id }) => {
+      await registry.remove(id);
       return {};
     },
     "workers.retry": ({ id }) => {

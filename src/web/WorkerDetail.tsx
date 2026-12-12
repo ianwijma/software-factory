@@ -77,10 +77,12 @@ function SystemInfoCard({ id, connected }: { id: string; connected: boolean }) {
 
 export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefined; onBack(): void }) {
   const [error, setError] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
 
   async function remove() {
     if (!worker) return;
     setError(undefined);
+    setConfirming(false);
     try {
       await connection.request("workers.remove", { id: worker.id });
       await connection.refreshWorkers();
@@ -136,11 +138,26 @@ export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefine
                 Retry now
               </button>
             )}
-            {worker.kind !== "local" && (
-              <button type="button" className="danger" onClick={remove}>
-                Remove
-              </button>
-            )}
+            {worker.kind !== "local" &&
+              (confirming ? (
+                <>
+                  <span className="hint" role="alert">
+                    {worker.status === "connected" && worker.paired
+                      ? "Remove this worker? It will forget this controller."
+                      : "Remove this worker? Its own pairing stays until you run `software-factory unpair` there."}
+                  </span>
+                  <button type="button" className="danger" onClick={remove}>
+                    Yes, remove
+                  </button>
+                  <button type="button" onClick={() => setConfirming(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="danger" onClick={() => setConfirming(true)}>
+                  Remove
+                </button>
+              ))}
           </div>
         </>
       )}

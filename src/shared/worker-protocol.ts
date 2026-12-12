@@ -23,6 +23,11 @@ export const workerMethods = {
     params: z.strictObject({}),
     result: systemInfoResult,
   },
+  // Deletes the calling controller's pairing; the worker replies, then closes the socket with 4401 (section 4, Unpair).
+  "pairing.forget": {
+    params: z.strictObject({}),
+    result: z.object({}),
+  },
 };
 
 /** Messages a worker pushes to the controller: one data schema per event. None yet. */

@@ -21,5 +21,6 @@ export function createHandlers(registry: WorkerRegistry): Handlers {
       registry.retry(id);
       return {};
     },
+    "workers.call": ({ id, method, params }) => registry.call(id, method, params),
   };
 }

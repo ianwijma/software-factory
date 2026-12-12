@@ -18,6 +18,8 @@ export interface LinkHost {
   loadPairing(): { workerId: string; secret: Uint8Array } | undefined;
   savePairing(workerId: string, secret: Uint8Array): void;
   clearPairing(): void;
+  /** A validated event from the worker. */
+  onEvent(name: string, data: unknown): void;
 }
 
 export interface LinkOptions {
@@ -185,7 +187,7 @@ export class Link {
       status("connecting", "authenticating");
       let socket: WorkerSocket;
       try {
-        socket = await WorkerSocket.open(port, secret, this.options.controller);
+        socket = await WorkerSocket.open(port, secret, this.options.controller, (name, data) => host.onEvent(name, data));
       } catch (error) {
         if (!(error instanceof AuthRejected)) throw error;
         host.clearPairing();

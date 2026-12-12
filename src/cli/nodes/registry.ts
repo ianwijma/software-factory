@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
+import { workerMethods, type WorkerMethodName } from "../../shared/worker-protocol.ts";
 import { Link } from "./link.ts";
 
 const projectRoot = resolve(import.meta.dir, "../../..");
@@ -35,6 +36,7 @@ export class WorkerRegistry {
     private dev: boolean,
     private instance: string,
     private onStatus: (change: StatusChange) => void = () => {},
+    private onWorkerEvent: (event: { id: string; name: string; data: unknown }) => void = () => {},
   ) {
     const identity = db.query<{ controller_id: string; name: string }, []>("SELECT controller_id, name FROM identity WHERE id = 1").get()!;
     this.controller = { id: identity.controller_id, name: identity.name };
@@ -84,6 +86,9 @@ export class WorkerRegistry {
         clearPairing: () => {
           this.db.query("UPDATE workers SET worker_id = NULL, secret = NULL, paired_at = NULL WHERE id = ?").run(id);
         },
+        onEvent: (name, data) => {
+          if (this.links.get(id) === link) this.onWorkerEvent({ id, name, data });
+        },
       },
     });
     this.links.set(id, link);
@@ -93,6 +98,22 @@ export class WorkerRegistry {
   /** Sets the callback that runs on every status change (the server's broadcast is wired in after it starts). */
   setStatusListener(listener: (change: StatusChange) => void) {
     this.onStatus = listener;
+  }
+
+  /** Sets the callback that runs on every validated worker event. */
+  setEventListener(listener: (event: { id: string; name: string; data: unknown }) => void) {
+    this.onWorkerEvent = listener;
+  }
+
+  /** Calls a method on a worker. The method name is browser input: only `workerMethods` keys pass. */
+  async call(id: string, method: string, params: unknown): Promise<unknown> {
+    const link = this.links.get(id);
+    if (!link) throw new Error("This worker no longer exists.");
+    if (!Object.hasOwn(workerMethods, method)) throw new Error(`Unknown worker method "${method}".`);
+    const name = method as WorkerMethodName;
+    const checked = workerMethods[name].params.safeParse(params);
+    if (!checked.success) throw new Error(`Invalid params for ${method}: ${checked.error.issues.map((issue) => issue.message).join("; ")}`);
+    return link.call(name, checked.data);
   }
 
   /** All workers, the local one first. */

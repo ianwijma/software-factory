@@ -108,6 +108,7 @@ async function runCli() {
   });
 
   registry.setStatusListener((change) => server.broadcast("workers.status", change));
+  registry.setEventListener((event) => server.broadcast("worker.event", event));
   registry.start();
 
   async function shutdown() {

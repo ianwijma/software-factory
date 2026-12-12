@@ -54,6 +54,12 @@ export const methods = {
     params: z.strictObject({ id: z.string() }),
     result: z.object({}),
   },
+  // Forwarded to the worker. `method` must be a key of `workerMethods` (worker-protocol.ts); the controller
+  // checks it and validates params and result with that method's schemas.
+  "workers.call": {
+    params: z.strictObject({ id: z.string(), method: z.string(), params: z.unknown() }),
+    result: z.unknown(),
+  },
 };
 
 /** Messages the CLI pushes to every connected tab: one data schema per event. */
@@ -65,6 +71,8 @@ export const events = {
     detail: z.string().optional(),
     error: z.string().optional(),
   }),
+  // A worker event, validated against `workerEvents` and wrapped by the controller.
+  "worker.event": z.object({ id: z.string(), name: z.string(), data: z.unknown() }),
 };
 
 export type MethodName = keyof typeof methods;

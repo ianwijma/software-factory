@@ -7,6 +7,7 @@ import type {
   SystemInfo,
   WorkerInfo,
 } from "../shared/protocol.ts";
+import type { WorkerMethodName, WorkerMethods } from "../shared/worker-protocol.ts";
 
 export type Status = "connecting" | "connected" | "reconnecting" | "unauthorized" | "no-token";
 
@@ -68,6 +69,14 @@ class Connection {
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
     });
+  }
+
+  /** Calls a method on one worker, through the controller. Types come from `workerMethods` (type import only: no zod in the bundle). */
+  worker(id: string) {
+    return {
+      request: <M extends WorkerMethodName>(method: M, params: WorkerMethods[M]["params"]) =>
+        this.request("workers.call", { id, method, params }) as Promise<WorkerMethods[M]["result"]>,
+    };
   }
 
   /** Loads the worker list again. Status events keep it current after that. */

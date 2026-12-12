@@ -246,10 +246,21 @@ input {
   color: var(--bad);
 }
 
-.placeholder {
+.card {
   min-height: 80px;
   margin-bottom: 16px;
   padding: 12px;
-  border: 1px dashed var(--border);
+  border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.card h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+
+.card dl {
+  margin: 0;
 }

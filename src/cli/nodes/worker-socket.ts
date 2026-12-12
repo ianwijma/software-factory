@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CLOSE_BAD_MESSAGE,
   CLOSE_UNAUTHORIZED,
+  workerEvents,
   workerMethods,
   workerToController,
   type WorkerMethodName,
@@ -37,14 +38,17 @@ export class WorkerSocket {
   private resolveClosed!: (code: number) => void;
   instance = "";
   startedAt = 0;
-  private constructor(private ws: WebSocket) {
+  private constructor(
+    private ws: WebSocket,
+    private onEvent: (name: string, data: unknown) => void,
+  ) {
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
   }
 
-  static open(port: number, secret: Uint8Array, controller: ControllerIdentity): Promise<WorkerSocket> {
+  static open(port: number, secret: Uint8Array, controller: ControllerIdentity, onEvent: (name: string, data: unknown) => void = () => {}): Promise<WorkerSocket> {
     // The worker only accepts Host "sf-worker" and no Origin header.
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: "sf-worker" } } as unknown as string[]);
-    const socket = new WorkerSocket(ws);
+    const socket = new WorkerSocket(ws, onEvent);
     return new Promise((resolve, reject) => {
       let phase: "hello" | "ready" | "open" = "hello";
       let nonceW = "";
@@ -103,7 +107,15 @@ export class WorkerSocket {
   }
 
   private receive(message: z.infer<typeof workerToController>): void {
-    if (message.type !== "response") return; // no worker events yet
+    if (message.type === "event") {
+      // Separate trust domain: only known events with valid data are passed on.
+      const schemas: Record<string, z.ZodType> = workerEvents;
+      if (!Object.hasOwn(schemas, message.name)) return;
+      const checked = schemas[message.name]!.safeParse(message.data);
+      if (checked.success) this.onEvent(message.name, checked.data);
+      return;
+    }
+    if (message.type !== "response") return;
     const waiting = this.pending.get(message.id);
     if (!waiting) return;
     this.pending.delete(message.id);

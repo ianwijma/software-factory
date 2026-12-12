@@ -30,6 +30,14 @@ Usage: software-factory [options]
 
 In an SSH session (SSH_CONNECTION set) no browser is opened; the command for an
 SSH tunnel to run on your own machine is printed under the link.
+
+On a machine you want to use as a worker (not the one running the app):
+
+  software-factory worker [--new-code] [--instance <id>]
+                Starts the worker in the background and shows a pairing code.
+                Add the machine in the browser app and type the code there.
+                When already paired it only lists the controllers;
+                --new-code shows a code to pair another controller.
 `;
 
 const { values } = parseArgs({

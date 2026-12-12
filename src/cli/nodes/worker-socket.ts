@@ -21,6 +21,20 @@ export class AuthRejected extends Error {
   }
 }
 
+/** The worker refused the pairing code. The message is shown to the user. */
+export class PairRejected extends Error {
+  constructor(error: string, triesLeft: number) {
+    const tries = `${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left`;
+    super(
+      error !== "wrong code"
+        ? `The worker refused the code: ${error}.`
+        : triesLeft > 0
+          ? `Wrong code, ${tries}.`
+          : "Wrong code, no tries left. The worker now shows a new code.",
+    );
+  }
+}
+
 export interface ControllerIdentity {
   id: string;
   name: string;
@@ -45,12 +59,22 @@ export class WorkerSocket {
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
   }
 
-  static open(port: number, secret: Uint8Array, controller: ControllerIdentity, onEvent: (name: string, data: unknown) => void = () => {}): Promise<WorkerSocket> {
+  /**
+   * With `pairing`, `secret` is not known yet: after hello the code is sent, and the secret from
+   * `paired` (handed to `pairing.onPaired` so it is stored at once) is used for auth on the same socket.
+   */
+  static open(
+    port: number,
+    secret: Uint8Array | undefined,
+    controller: ControllerIdentity,
+    onEvent: (name: string, data: unknown) => void = () => {},
+    pairing?: { code: string; onPaired(workerId: string, secret: Uint8Array): void },
+  ): Promise<WorkerSocket> {
     // The worker only accepts Host "sf-worker" and no Origin header.
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: "sf-worker" } } as unknown as string[]);
     const socket = new WorkerSocket(ws, onEvent);
     return new Promise((resolve, reject) => {
-      let phase: "hello" | "ready" | "open" = "hello";
+      let phase: "hello" | "paired" | "ready" | "open" = "hello";
       let nonceW = "";
       let nonceC = "";
       const timer = setTimeout(() => fail(new Error("the worker did not answer the handshake in time")), OPEN_TIMEOUT_MS);
@@ -58,6 +82,11 @@ export class WorkerSocket {
         clearTimeout(timer);
         reject(error);
         ws.close(CLOSE_BAD_MESSAGE, "handshake failed");
+      };
+      const sendAuth = () => {
+        nonceC = createNonce();
+        phase = "ready";
+        ws.send(JSON.stringify({ type: "auth", controllerId: controller.id, nonceC, proof: makeProof(secret!, "c", nonceW, nonceC) }));
       };
 
       ws.onmessage = (event) => {
@@ -76,13 +105,20 @@ export class WorkerSocket {
         if (phase === "hello") {
           if (message.type !== "hello") return fail(new Error(`expected hello from the worker, got ${message.type}`));
           nonceW = message.nonceW;
-          nonceC = createNonce();
-          phase = "ready";
-          ws.send(JSON.stringify({ type: "auth", controllerId: controller.id, nonceC, proof: makeProof(secret, "c", nonceW, nonceC) }));
+          if (pairing) {
+            phase = "paired";
+            ws.send(JSON.stringify({ type: "pair", code: pairing.code, controllerId: controller.id, controllerName: controller.name }));
+          } else sendAuth();
+        } else if (phase === "paired") {
+          if (message.type === "pairError") return fail(new PairRejected(message.error, message.triesLeft));
+          if (message.type !== "paired") return fail(new Error(`expected paired from the worker, got ${message.type}`));
+          secret = new Uint8Array(Buffer.from(message.secret, "base64url"));
+          pairing!.onPaired(message.workerId, secret);
+          sendAuth();
         } else if (phase === "ready") {
           if (message.type !== "ready") return fail(new Error(`expected ready from the worker, got ${message.type}`));
           // The worker must prove it knows the secret too (a stale or squatting listener cannot).
-          if (!checkProof(secret, "w", nonceC, nonceW, message.proof)) return fail(new Error("the worker's proof is wrong; not trusting it"));
+          if (!checkProof(secret!, "w", nonceC, nonceW, message.proof)) return fail(new Error("the worker's proof is wrong; not trusting it"));
           phase = "open";
           socket.instance = message.instance;
           socket.startedAt = message.startedAt;

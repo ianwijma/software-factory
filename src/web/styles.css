@@ -254,6 +254,16 @@ input {
   border-radius: 8px;
 }
 
+form.card {
+  display: grid;
+  gap: 10px;
+}
+
+form.card input {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.1em;
+}
+
 .card h3 {
   display: flex;
   align-items: center;

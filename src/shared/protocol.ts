@@ -54,6 +54,11 @@ export const methods = {
     params: z.strictObject({ id: z.string() }),
     result: z.object({}),
   },
+  // The code the user read on the worker's screen. Only works while the worker's status is `needs-pairing`.
+  "workers.pair": {
+    params: z.strictObject({ id: z.string(), code: z.string().max(32) }),
+    result: z.object({}),
+  },
   // Forwarded to the worker. `method` must be a key of `workerMethods` (worker-protocol.ts); the controller
   // checks it and validates params and result with that method's schemas.
   "workers.call": {

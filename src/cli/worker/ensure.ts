@@ -5,7 +5,7 @@ import { z } from "zod";
 import packageJson from "../../../package.json" with { type: "json" };
 import { NewerDbError } from "../db.ts";
 import { openWorkerDb } from "../schema.ts";
-import { fetchHealth, runtimePaths } from "./paths.ts";
+import { fetchHealth, type Health, runtimePaths } from "./paths.ts";
 import { stopWorker } from "./stop.ts";
 
 const mainPath = resolve(import.meta.dir, "../main.ts");
@@ -58,24 +58,33 @@ export async function runEnsure(options: { instance: string; dev: boolean; adopt
     throw error;
   }
 
+  const started = await ensureDaemon(instance, options.dev);
+  if ("error" in started) {
+    print({ error: started.error, log: started.log });
+    process.exit(1);
+  }
+  const health = started;
+  print({ socket: paths.socket, version: health.version, workerId: health.workerId, instance: health.instance, pid: health.pid });
+}
+
+/** Makes sure the daemon of `instance` runs and answers (starting it detached, or replacing an older version). */
+export async function ensureDaemon(instance: string, dev: boolean): Promise<Health | { error: string; log: string }> {
+  const paths = runtimePaths(instance);
   let health = await fetchHealth(paths.socket);
   if (health && health.version !== packageJson.version) {
     await stopWorker(instance);
     health = undefined;
   }
   if (!health) {
-    startDetached(instance, options.dev, paths.log);
+    startDetached(instance, dev, paths.log);
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (!health && Date.now() < deadline) {
       await Bun.sleep(100);
       health = await fetchHealth(paths.socket);
     }
-    if (!health) {
-      print({ error: "start failed", log: paths.log });
-      process.exit(1);
-    }
+    if (!health) return { error: "start failed", log: paths.log };
   }
-  print({ socket: paths.socket, version: health.version, workerId: health.workerId, instance: health.instance, pid: health.pid });
+  return health;
 }
 
 function startDetached(instance: string, dev: boolean, logPath: string): void {

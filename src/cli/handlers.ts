@@ -21,6 +21,10 @@ export function createHandlers(registry: WorkerRegistry): Handlers {
       registry.retry(id);
       return {};
     },
+    "workers.pair": async ({ id, code }) => {
+      await registry.pair(id, code);
+      return {};
+    },
     "workers.call": ({ id, method, params }) => registry.call(id, method, params),
   };
 }

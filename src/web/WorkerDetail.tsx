@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { WorkerInfo } from "../shared/protocol.ts";
 import type { WorkerSystemInfo } from "../shared/worker-protocol.ts";
 import { connection } from "./connection.ts";
+import { PairDialog } from "./PairDialog.tsx";
 import { StatusBadge, targetLabel } from "./Workers.tsx";
 
 function humanUptime(seconds: number): string {
@@ -122,6 +123,7 @@ export function WorkerDetail({ worker, onBack }: { worker: WorkerInfo | undefine
             <dt>Last error</dt>
             <dd className="multiline">{worker.error ?? "none"}</dd>
           </dl>
+          {worker.status === "needs-pairing" && <PairDialog worker={worker} />}
           <SystemInfoCard id={worker.id} connected={worker.status === "connected"} />
           {error && (
             <p className="error" role="alert">

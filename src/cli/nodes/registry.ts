@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
 import { workerMethods, type WorkerMethodName } from "../../shared/worker-protocol.ts";
 import { Link } from "./link.ts";
+import { LocalTransport } from "./local.ts";
 
 const projectRoot = resolve(import.meta.dir, "../../..");
 
@@ -54,6 +55,28 @@ export class WorkerRegistry {
     await Promise.allSettled(links.map((link) => link.stop()));
   }
 
+  /**
+   * DEV-ONLY proof hook, used to test the whole remote path on one machine without SSH. Only in the `--dev-child`
+   * process (`this.dev`), and only when SOFTWARE_FACTORY_DEV_FAKE_HOME is an absolute folder: a worker whose SSH target
+   * is `fake-installed` or `fake-managed` runs through the local transport with that folder as HOME (all its files
+   * live there), in the full remote pipeline, with that kind. Normal runs ignore the variable.
+   */
+  private devFake(target: string | null): { kind: "installed" | "managed"; transport(): LocalTransport } | undefined {
+    const home = process.env.SOFTWARE_FACTORY_DEV_FAKE_HOME;
+    if (!this.dev || !home?.startsWith("/") || (target !== "fake-installed" && target !== "fake-managed")) return undefined;
+    // The XDG variables cannot be unset through the transport, so they point at the defaults under HOME
+    // (an empty XDG_RUNTIME_DIR counts as unset in our code; an empty XDG_CACHE_HOME would make Bun cache in the cwd).
+    const env = { HOME: home, XDG_RUNTIME_DIR: "", XDG_STATE_HOME: `${home}/.local/state`, XDG_CACHE_HOME: `${home}/.cache` };
+    return { kind: target === "fake-installed" ? "installed" : "managed", transport: () => new LocalTransport(env) };
+  }
+
+  /** Pairs a worker that waits at `needs-pairing` with the code the user typed. */
+  async pair(id: string, code: string): Promise<void> {
+    const link = this.links.get(id);
+    if (!link) throw new Error("This worker no longer exists.");
+    await link.pair(code);
+  }
+
   /** Skips the backoff wait of a worker's link. */
   retry(id: string) {
     const link = this.links.get(id);
@@ -64,14 +87,16 @@ export class WorkerRegistry {
   private startLink(id: string) {
     const row = this.db.query<Row, [string]>(`SELECT ${COLUMNS} FROM workers WHERE id = ?`).get(id);
     if (!row) return;
+    const fake = this.devFake(row.ssh_target);
     const link = new Link({
-      kind: row.kind,
+      kind: fake?.kind ?? row.kind,
       sshTarget: row.ssh_target,
       sshPort: row.ssh_port,
       instance: this.instance,
       dev: this.dev,
       projectRoot,
       controller: this.controller,
+      makeTransport: fake && (() => fake.transport()),
       host: {
         setStatus: (status, detail, error) => {
           if (this.links.get(id) === link) this.setStatus(id, status, detail, error);
@@ -142,7 +167,7 @@ export class WorkerRegistry {
     const id = crypto.randomUUID();
     this.db
       .query("INSERT INTO workers (id, name, ssh_target, ssh_port, kind, added_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, name, target, port ?? null, this.dev ? "managed" : "installed", Date.now());
+      .run(id, name, target, port ?? null, this.devFake(target)?.kind ?? (this.dev ? "managed" : "installed"), Date.now());
     this.startLink(id);
     return this.list().find((worker) => worker.id === id)!;
   }

@@ -2,12 +2,13 @@ import { parseArgs } from "node:util";
 import { NewerDbError } from "../db.ts";
 import { runEnsure } from "./ensure.ts";
 import { parseInstance } from "./paths.ts";
+import { runPair } from "./pair.ts";
 import { serveWorker } from "./serve.ts";
 import { runStop } from "./stop.ts";
 
-const USAGE = "Usage: software-factory worker serve|ensure|stop [--instance <id>] [--dev] [--adopt]";
+const USAGE = "Usage: software-factory worker [--instance <id>] [--new-code]";
 
-/** `software-factory worker <command> ...`; `args` is everything after `worker`. */
+/** `software-factory worker [...]`; `args` is everything after `worker`. `serve|ensure|stop` are internal. */
 export async function runWorker(args: string[]): Promise<void> {
   try {
     const { values, positionals } = parseArgs({
@@ -17,14 +18,17 @@ export async function runWorker(args: string[]): Promise<void> {
         instance: { type: "string" },
         dev: { type: "boolean", default: false },
         adopt: { type: "boolean", default: false },
+        "new-code": { type: "boolean", default: false },
       },
     });
     const instance = parseInstance(values.instance);
     const command = positionals[0];
-    if (positionals.length !== 1 || !["serve", "ensure", "stop"].includes(command!)) throw new Error(USAGE);
+    if (positionals.length > 1 || (command !== undefined && !["serve", "ensure", "stop"].includes(command))) throw new Error(USAGE);
     if (values.adopt && command !== "ensure") throw new Error("--adopt only works with ensure");
+    if (values["new-code"] && command !== undefined) throw new Error("--new-code only works with `software-factory worker`");
 
-    if (command === "serve") await serveWorker(instance);
+    if (command === undefined) await runPair({ instance, newCode: values["new-code"] });
+    else if (command === "serve") await serveWorker(instance);
     else if (command === "ensure") await runEnsure({ instance, dev: values.dev, adopt: values.adopt });
     else await runStop(instance);
   } catch (error) {

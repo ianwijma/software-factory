@@ -28,6 +28,16 @@ export function runtimePaths(instance: string): RuntimePaths {
   return { dir, socket: join(dir, "worker.sock"), pid: join(dir, "worker.pid"), log: join(dir, "worker.log") };
 }
 
+/** Is a process with this pid running (any user)? */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export interface Health {
   version: string;
   instance: string;

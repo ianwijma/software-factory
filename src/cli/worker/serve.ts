@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { ServerWebSocket } from "bun";
 import packageJson from "../../../package.json" with { type: "json" };
@@ -5,17 +6,19 @@ import {
   CLOSE_AUTH_TIMEOUT,
   CLOSE_BAD_MESSAGE,
   CLOSE_UNAUTHORIZED,
+  type ControllerToWorker,
   controllerToWorker,
   type WorkerToController,
   workerMethods,
 } from "../../shared/worker-protocol.ts";
 import { openWorkerDb } from "../schema.ts";
 import { handleRequest, invalidMessageResponse } from "../rpc.ts";
-import { checkProof, createNonce, makeProof } from "./auth.ts";
+import { checkProof, createNonce, makeProof, normalisePairingCode, pairingCodeMatches } from "./auth.ts";
 import { createWorkerHandlers } from "./handlers.ts";
-import { fetchHealth, runtimePaths, WORKER_HOST } from "./paths.ts";
+import { fetchHealth, pidAlive, runtimePaths, WORKER_HOST } from "./paths.ts";
 
 const AUTH_TIMEOUT_MS = 30_000;
+const PAIR_MIN_INTERVAL_MS = 1000;
 const MAX_UNAUTHED_SOCKETS = 16;
 const MAX_UNAUTHED_MESSAGE_BYTES = 1024;
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
@@ -44,6 +47,37 @@ export async function serveWorker(instance: string): Promise<void> {
   let unauthedCount = 0;
   const send = (ws: Socket, message: WorkerToController) => ws.send(JSON.stringify(message));
 
+  // Pairing by code (docs/spec-nodes.md section 4): one try per second for the whole daemon.
+  let lastPairTryAt = 0;
+  function handlePair(message: Extract<ControllerToWorker, { type: "pair" }>): WorkerToController {
+    const row = db.query("SELECT salt, code_hash, expires_at, tries_left, owner_pid FROM pairing WHERE id = 1").get() as
+      | { salt: Uint8Array; code_hash: Uint8Array; expires_at: number; tries_left: number; owner_pid: number }
+      | null;
+    const now = Date.now();
+    if (now - lastPairTryAt < PAIR_MIN_INTERVAL_MS) {
+      return { type: "pairError", error: "too fast: wait a second and try again", triesLeft: row?.tries_left ?? 0 };
+    }
+    lastPairTryAt = now;
+    if (!row || row.expires_at <= now || !pidAlive(row.owner_pid)) {
+      return { type: "pairError", error: "pairing is not open: run `software-factory worker` on this machine", triesLeft: 0 };
+    }
+    if (!pairingCodeMatches(row.salt, row.code_hash, normalisePairingCode(message.code))) {
+      const triesLeft = row.tries_left - 1;
+      if (triesLeft <= 0) db.query("DELETE FROM pairing WHERE id = 1").run();
+      else db.query("UPDATE pairing SET tries_left = ? WHERE id = 1").run(triesLeft);
+      return { type: "pairError", error: "wrong code", triesLeft: Math.max(0, triesLeft) };
+    }
+    const secret = randomBytes(32);
+    db.transaction(() => {
+      db.query(
+        `INSERT INTO controllers (controller_id, name, secret, how, paired_at) VALUES (?, ?, ?, 'code', ?)
+         ON CONFLICT(controller_id) DO UPDATE SET name = excluded.name, secret = excluded.secret, how = 'code', paired_at = excluded.paired_at`,
+      ).run(message.controllerId, message.controllerName, secret, now);
+      db.query("DELETE FROM pairing WHERE id = 1").run();
+    })();
+    return { type: "paired", workerId: identity.worker_id, workerName: identity.name, secret: secret.toString("base64url") };
+  }
+
   async function onMessage(ws: Socket, raw: string | Buffer): Promise<void> {
     if (!ws.data.authed && raw.length > MAX_UNAUTHED_MESSAGE_BYTES) return ws.close(CLOSE_BAD_MESSAGE, "bad message");
     let json: unknown;
@@ -58,8 +92,7 @@ export async function serveWorker(instance: string): Promise<void> {
       if (!parsed.success) return ws.close(CLOSE_BAD_MESSAGE, "bad message");
       const message = parsed.data;
       if (message.type === "pair") {
-        // Pairing by code arrives in step 5.
-        send(ws, { type: "pairError", error: "pairing is not open", triesLeft: 0 });
+        send(ws, handlePair(message));
         return;
       }
       if (message.type !== "auth") return ws.close(CLOSE_UNAUTHORIZED, "unauthorized");

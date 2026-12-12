@@ -48,7 +48,8 @@ export async function syncCode(transport: Transport, options: SyncOptions): Prom
     const rsync = await runProcess(
       [
         // --inplace: rsync's default temp-file + rename gives a file a new inode, which `bun --watch` on the worker does not notice.
-        "rsync", "-az", "--delete", "--inplace",
+        // --checksum: the default quick check (same size and same mtime to the second) skipped an edit saved twice within one second.
+        "rsync", "-az", "--delete", "--inplace", "--checksum",
         ...[...EXCLUDES, ...KEEP].flatMap((pattern) => ["--exclude", pattern]),
         ...target.args,
         `${root}/`, target.dest,

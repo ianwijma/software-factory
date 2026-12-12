@@ -1,4 +1,5 @@
 import type { Methods } from "../shared/protocol.ts";
+import { readSshHosts } from "./nodes/ssh-config.ts";
 import type { WorkerRegistry } from "./nodes/registry.ts";
 
 export type Handlers = {
@@ -13,6 +14,7 @@ export function createHandlers(registry: WorkerRegistry): Handlers {
     ping: ({ sentAt }) => ({ sentAt, receivedAt: Date.now() }),
     "workers.list": () => ({ workers: registry.list() }),
     "workers.add": (params) => ({ worker: registry.add(params) }),
+    "workers.sshHosts": () => ({ hosts: readSshHosts() }),
     "workers.remove": ({ id }) => {
       registry.remove(id);
       return {};

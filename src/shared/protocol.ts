@@ -46,6 +46,20 @@ export const methods = {
     }),
     result: z.object({ worker: workerInfo }),
   },
+  // Concrete Host aliases from the user's ~/.ssh/config (read-only), for the Add worker suggestions.
+  "workers.sshHosts": {
+    params: z.strictObject({}),
+    result: z.object({
+      hosts: z.array(
+        z.object({
+          alias: z.string(),
+          hostName: z.string().optional(),
+          user: z.string().optional(),
+          port: z.number().optional(),
+        }),
+      ),
+    }),
+  },
   "workers.remove": {
     params: z.strictObject({ id: z.string() }),
     result: z.object({}),

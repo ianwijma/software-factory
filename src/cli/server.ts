@@ -38,6 +38,8 @@ export interface ServerOptions {
   /** How many sockets may wait to authenticate at once (default 16). */
   maxUnauthedSockets?: number;
   info: SystemInfo;
+  /** Dev supervisor only: use this token instead of making a new one, so a restart keeps the open tab. */
+  token?: string;
   /** Called with the number of authenticated clients whenever it changes. */
   onClientCount?: (count: number) => void;
 }
@@ -54,7 +56,9 @@ export interface AppServer {
 }
 
 export function startServer(options: ServerOptions): AppServer {
-  const token = createToken();
+  const token = options.token ?? createToken();
+  // Differs on every start, so a tab can tell that the CLI was restarted.
+  const instance = crypto.randomUUID();
   const authTimeoutMs = options.authTimeoutMs ?? 5000;
   const allowedOrigins = new Set<string>();
   const allowedHosts = new Set<string>();
@@ -96,7 +100,7 @@ export function startServer(options: ServerOptions): AppServer {
       ws.data.authed = true;
       unauthedCount--;
       clients.add(ws);
-      send(ws, { type: "ready", info: options.info });
+      send(ws, { type: "ready", info: options.info, instance });
       broadcast("clients", { count: clients.size });
       options.onClientCount?.(clients.size);
       return;

@@ -12,7 +12,7 @@ const HELP =`software-factory ${packageJson.version}
 
 Usage: software-factory [options]
 
-  --dev         Serve the web app through Vite with hot reload
+  --dev         Dev supervisor: Vite hot reload, and the CLI restarts on code changes
   --no-open     Do not open the browser, only print the link
   --port <n>    Port to listen on (default: a free port)
   -h, --help    Show this help
@@ -21,6 +21,8 @@ Usage: software-factory [options]
 const { values } = parseArgs({
   options: {
     dev: { type: "boolean", default: false },
+    // Internal: set by the dev supervisor, which passes token, port and Vite origin in the environment.
+    "dev-child": { type: "boolean", default: false },
     "no-open": { type: "boolean", default: false },
     port: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
@@ -41,66 +43,84 @@ if (values.port !== undefined) {
   }
 }
 
-const webDir = resolve(import.meta.dir, "../../dist/web");
-if (!values.dev && !(await Bun.file(resolve(webDir, "index.html")).exists())) {
-  console.error("The web app is not built yet. Run `bun run build`, or start with --dev.");
-  process.exit(1);
-}
-
-// Set once a browser tab has authenticated: the redirect file is no longer needed.
-let connected = false;
-let opened: Awaited<ReturnType<typeof openBrowser>>;
-
-const server = startServer({
-  webDir: values.dev ? undefined : webDir,
-  port,
-  info: { version: packageJson.version, pid: process.pid, cwd: process.cwd() },
-  onClientCount(count) {
-    if (count === 0) return;
-    connected = true;
-    void opened?.cleanup().catch(() => {});
-  },
-});
-
-let appOrigin = server.origin;
-let stopVite: (() => Promise<void>) | undefined;
 if (values.dev) {
-  const { startViteDevServer } = await import("./dev.ts");
-  const vite = await startViteDevServer(server.port);
-  server.allowOrigin(vite.origin);
-  appOrigin = vite.origin;
-  stopVite = vite.stop;
+  const { runDevSupervisor } = await import("./dev.ts");
+  await runDevSupervisor({ port, open: !values["no-open"] });
+} else {
+  await runCli();
 }
 
-// The token rides in the URL fragment, which browsers never send to a server
-// or put in a Referer header. The web app reads it and removes it from the URL.
-const url = `${appOrigin}/#token=${server.token}`;
+async function runCli() {
+  // Only the dev supervisor's child (--dev-child) reads the environment; a normal run ignores it.
+  let dev: { token: string; port: number; origin: string } | undefined;
+  if (values["dev-child"]) {
+    const { DEV_ENV } = await import("./dev.ts");
+    const env = { token: process.env[DEV_ENV.token], port: Number(process.env[DEV_ENV.port]), origin: process.env[DEV_ENV.origin] };
+    if (!env.token || !env.origin || !Number.isInteger(env.port)) {
+      console.error("--dev-child is started by `--dev` and needs its environment.");
+      process.exit(1);
+    }
+    dev = { token: env.token, port: env.port, origin: env.origin };
+  }
 
-console.log(`software-factory is running${values.dev ? " (dev)" : ""}`);
-console.log(`\n  ${url}\n`);
-console.log("This link holds a secret for this run. Press Ctrl+C to stop.");
+  const webDir = resolve(import.meta.dir, "../../dist/web");
+  if (!dev && !(await Bun.file(resolve(webDir, "index.html")).exists())) {
+    console.error("The web app is not built yet. Run `bun run build`, or start with --dev.");
+    process.exit(1);
+  }
 
-// The browser gets a private redirect file, never the URL: command lines are public to `ps`.
-if (!values["no-open"]) {
-  opened = await openBrowser(url);
-  if (!opened) {
-    console.log("Could not open a browser. Open the link above yourself.");
-  } else if (connected) {
-    // A tab authenticated while the browser was still being started.
-    void opened.cleanup().catch(() => {});
-  } else {
-    const hint = setTimeout(() => {
-      if (!connected) console.log("Browser did not connect? Open the link above.");
-    }, BROWSER_CONNECT_HINT_MS);
-    hint.unref();
+  // Set once a browser tab has authenticated: the redirect file is no longer needed.
+  let connected = false;
+  let opened: Awaited<ReturnType<typeof openBrowser>>;
+
+  const server = startServer({
+    webDir: dev ? undefined : webDir,
+    port: dev?.port ?? port,
+    token: dev?.token,
+    info: { version: packageJson.version, pid: process.pid, cwd: process.cwd() },
+    onClientCount(count) {
+      if (count === 0) return;
+      connected = true;
+      void opened?.cleanup().catch(() => {});
+    },
+  });
+
+  async function shutdown() {
+    await opened?.cleanup();
+    await server.stop();
+    process.exit(0);
+  }
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  if (dev) {
+    // The supervisor owns the token, Vite, the link and the browser tab.
+    server.allowOrigin(dev.origin);
+    console.log(`CLI (re)started, pid ${process.pid}`);
+    return;
+  }
+
+  // The token rides in the URL fragment, which browsers never send to a server
+  // or put in a Referer header. The web app reads it and removes it from the URL.
+  const url = `${server.origin}/#token=${server.token}`;
+
+  console.log("software-factory is running");
+  console.log(`\n  ${url}\n`);
+  console.log("This link holds a secret for this run. Press Ctrl+C to stop.");
+
+  // The browser gets a private redirect file, never the URL: command lines are public to `ps`.
+  if (!values["no-open"]) {
+    opened = await openBrowser(url);
+    if (!opened) {
+      console.log("Could not open a browser. Open the link above yourself.");
+    } else if (connected) {
+      // A tab authenticated while the browser was still being started.
+      void opened.cleanup().catch(() => {});
+    } else {
+      const hint = setTimeout(() => {
+        if (!connected) console.log("Browser did not connect? Open the link above.");
+      }, BROWSER_CONNECT_HINT_MS);
+      hint.unref();
+    }
   }
 }
-
-async function shutdown() {
-  await opened?.cleanup();
-  await stopVite?.();
-  await server.stop();
-  process.exit(0);
-}
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);

@@ -43,6 +43,7 @@ class Connection {
   private ws?: WebSocket;
   private nextId = 1;
   private attempts = 0;
+  private instance?: string;
 
   constructor() {
     this.state = { status: this.token ? "connecting" : "no-token", clients: 0 };
@@ -81,6 +82,9 @@ class Connection {
 
   private receive(message: ServerMessage) {
     if (message.type === "ready") {
+      // A new instance id means the CLI restarted (dev): reload to get matching code.
+      if (this.instance !== undefined && this.instance !== message.instance) return location.reload();
+      this.instance = message.instance;
       this.attempts = 0;
       this.update({ status: "connected", info: message.info });
     } else if (message.type === "response") {
@@ -105,7 +109,7 @@ class Connection {
       return;
     }
     this.update({ status: "reconnecting" });
-    const delay = Math.min(5000, 250 * 2 ** this.attempts++);
+    const delay = Math.min(5000, 100 * 2 ** this.attempts++);
     setTimeout(() => this.open(), delay);
   }
 

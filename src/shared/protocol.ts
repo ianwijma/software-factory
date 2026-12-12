@@ -44,7 +44,7 @@ export const clientMessage = z.discriminatedUnion("type", [
 export type ClientMessage = z.infer<typeof clientMessage>;
 
 export type ServerMessage =
-  | { type: "ready"; info: SystemInfo }
+  | { type: "ready"; info: SystemInfo; instance: string }
   | { type: "response"; id: number; ok: true; result: unknown }
   | { type: "response"; id: number; ok: false; error: string }
   | { [E in EventName]: { type: "event"; name: E; data: Events[E] } }[EventName];

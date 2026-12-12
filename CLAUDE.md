@@ -24,7 +24,7 @@ Do these in order, without being asked:
 
 | Command | Does |
 |---|---|
-| `bun run dev` | CLI with `--dev`: Vite hot reload in front of the CLI server |
+| `bun run dev` | Dev supervisor (`--dev`): Vite hot reload; CLI restarts on code changes, the tab reloads itself |
 | `bun run build` | `vite build` into `dist/web` (required before `start`) |
 | `bun run start` | Run the CLI against `dist/web` |
 | `bun run typecheck` | `tsc --noEmit` |
@@ -40,7 +40,7 @@ Do these in order, without being asked:
 
 Modes:
 - Production: Bun serves `dist/web` (static files, SPA fallback for extensionless paths) and `/ws` on one port.
-- Dev: `dev.ts` runs Vite as a child process on Node (`node` must be on PATH; under Bun, Vite's `/ws` proxy and HMR socket break). `vite.config.ts` proxies `/ws` to the CLI port (`SOFTWARE_FACTORY_CLI_PORT`). The CLI allows the Vite origin via `allowOrigin`, and prints the Vite URL.
+- Dev: `--dev` runs the supervisor in `dev.ts`. It owns the token, a fixed CLI port, Vite, the single browser tab and the link. Vite runs as a child on Node (`node` must be on PATH; under Bun, Vite's `/ws` proxy and HMR socket break); `vite.config.ts` proxies `/ws` to the CLI port (`SOFTWARE_FACTORY_CLI_PORT`). The CLI runs as a child `bun --watch main.ts --dev-child` (internal flag) and restarts on any code change. Each `ready` carries a per-start `instance` id; `connection.ts` reloads the page when it changes.
 
 Add a method:
 1. `protocol.ts`: add it to `methods` as a `params` (use `z.strictObject`) and a `result` Zod schema. Types are derived; never write them by hand.
@@ -57,6 +57,7 @@ Everything the browser sends is validated in `server.ts` `onMessage` (message sh
 - A fresh 256-bit token is made per run (`createToken`), compared in constant time (`tokenMatches`).
 - The token is printed in the URL fragment (`/#token=...`). `connection.ts` moves it to `sessionStorage` and strips it from the address bar.
 - The token is never on a command line (`ps`). `open-browser.ts` opens a `file://` redirect page (mode 0600, in a 0700 `mkdtemp` dir) that does `location.replace(url)`. It is deleted as soon as the first tab authenticates (`onClientCount` in `main.ts`), after 30 s, and on shutdown. Measured: the default Snap Firefox can open it from the OS temp dir.
+- In dev the supervisor passes token, port and Vite origin to the CLI child by environment variables (`DEV_ENV`), never argv. Only `--dev-child` reads them; normal runs ignore them.
 - The token is sent as the first WebSocket message (`{type:"auth"}`), never in a URL or header. A wrong token or any other first message closes with `CLOSE_UNAUTHORIZED` (4401); the client then deletes its stored token. Only 4401 does that.
 - Sockets that do not authenticate within `authTimeoutMs` (default 5000) close with `CLOSE_AUTH_TIMEOUT` (4408). Bad JSON or a first message over 1 KiB closes with `CLOSE_BAD_MESSAGE` (4400). The client reconnects on both.
 - At most 16 unauthenticated sockets at once; more get 503 on upgrade.

@@ -58,8 +58,8 @@ export class Link {
   private waiters = new Set<() => void>();
   private stopSignal = Promise.withResolvers<void>();
   private running?: Promise<void>;
-  /** Set while the link sits at `needs-pairing`: the tunnel's port and how to hand over the paired socket. */
-  private awaitingCode?: { port: number; done(socket: WorkerSocket): void };
+  /** Set while the link sits at `needs-pairing`: the tunnel's socket path and how to hand over the paired socket. */
+  private awaitingCode?: { socketPath: string; done(socket: WorkerSocket): void };
   private pairedSocket?: WorkerSocket;
   private pairing = false;
 
@@ -182,17 +182,17 @@ export class Link {
       if (adopt) host.savePairing(ensured.workerId, adopt.secret);
 
       status("connecting", "opening the tunnel");
-      const port = await transport.forward(ensured.socket);
+      const socketPath = await transport.forward(ensured.socket);
 
       let socket: WorkerSocket | undefined;
       if (!secret) {
         // Installed worker, not paired yet: keep the master and the tunnel, no socket, until `pair()`.
-        socket = await this.waitForCode(port, `run "software-factory worker" on ${target} and enter the code`);
+        socket = await this.waitForCode(socketPath, `run "software-factory worker" on ${target} and enter the code`);
         if (!socket) return;
       } else {
         status("connecting", "authenticating");
         try {
-          socket = await WorkerSocket.open(port, secret, this.options.controller, (name, data) => host.onEvent(name, data));
+          socket = await WorkerSocket.open(socketPath, secret, this.options.controller, (name, data) => host.onEvent(name, data));
         } catch (error) {
           if (!(error instanceof AuthRejected)) throw error;
           host.clearPairing();
@@ -201,7 +201,7 @@ export class Link {
             continue;
           }
           if (auto) throw error;
-          socket = await this.waitForCode(port, `the worker no longer knows this controller; run "software-factory worker" on ${target}`);
+          socket = await this.waitForCode(socketPath, `the worker no longer knows this controller; run "software-factory worker" on ${target}`);
           if (!socket) return;
         }
       }
@@ -218,11 +218,11 @@ export class Link {
    * Keeps the master and the tunnel, no socket, until the user types the code (`pair`), the
    * connection is lost or the link stops. Resolves with the connected socket after a successful pairing.
    */
-  private async waitForCode(port: number, message: string): Promise<WorkerSocket | undefined> {
+  private async waitForCode(socketPath: string, message: string): Promise<WorkerSocket | undefined> {
     this.failures = 0;
     this.options.host.setStatus("needs-pairing", message);
     const paired = Promise.withResolvers<WorkerSocket>();
-    this.awaitingCode = { port, done: paired.resolve };
+    this.awaitingCode = { socketPath, done: paired.resolve };
     try {
       await this.wait(undefined, this.transport!.lost, paired.promise);
       return this.pairedSocket;
@@ -240,7 +240,7 @@ export class Link {
     this.pairing = true;
     try {
       const { host, controller } = this.options;
-      const socket = await WorkerSocket.open(waiting.port, undefined, controller, (name, data) => host.onEvent(name, data), {
+      const socket = await WorkerSocket.open(waiting.socketPath, undefined, controller, (name, data) => host.onEvent(name, data), {
         code,
         onPaired: (workerId, secret) => host.savePairing(workerId, secret),
       });

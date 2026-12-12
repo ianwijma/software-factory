@@ -20,8 +20,8 @@ export interface Transport {
   start(): Promise<void>;
   /** Runs `cmd` in a POSIX shell on the worker machine. */
   run(cmd: string, opts?: RunOptions): Promise<RunResult>;
-  /** Opens a loopback port on this machine that reaches `socketPath` on the worker machine. */
-  forward(socketPath: string): Promise<number>;
+  /** Returns the path of a Unix socket on this machine that reaches `socketPath` on the worker machine. No TCP port is ever opened. */
+  forward(socketPath: string): Promise<string>;
   /** Resolves when the connection died (ssh master exited). Never resolves for local. */
   readonly lost: Promise<void>;
   /** Kills running commands and tears the connection down. Safe to call twice. */
@@ -76,14 +76,6 @@ export async function runProcess(
   clearTimeout(timer);
   if (timedOut) return { code: 124, stdout, stderr: `${stderr}\ntimed out after ${Math.round(options.timeoutMs! / 1000)} s` };
   return { code: options.signal?.aborted ? 130 : code, stdout, stderr };
-}
-
-/** A free loopback port (probed by binding and releasing it). */
-export function freeLoopbackPort(): number {
-  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-  const port = probe.port!;
-  probe.stop(true);
-  return port;
 }
 
 /** Last `count` non-empty lines of `text`, for error messages. */

@@ -1,7 +1,8 @@
-import { chmodSync, mkdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../state.ts";
-import { freeLoopbackPort, type RunOptions, type RunResult, runProcess, shq, tail, type Transport } from "./transport.ts";
+import { type RunOptions, type RunResult, runProcess, shq, tail, type Transport } from "./transport.ts";
 
 const START_TIMEOUT_MS = 30_000;
 
@@ -25,6 +26,8 @@ export class SshTransport implements Transport {
   private abort = new AbortController();
   private master?: ReturnType<typeof Bun.spawn>;
   private ctl: string;
+  private dir: string;
+  private forwards: { local: string; spec: string }[] = [];
   private closed = false;
 
   constructor(
@@ -32,7 +35,8 @@ export class SshTransport implements Transport {
     private port: number | null,
     instance: string,
   ) {
-    this.ctl = join(controlDir(instance), "%C");
+    this.dir = controlDir(instance);
+    this.ctl = join(this.dir, "%C");
   }
 
   private portArgs(): string[] {
@@ -88,14 +92,20 @@ export class SshTransport implements Transport {
     return runProcess(this.mux(...this.portArgs(), "--", this.target, `sh -c ${shq(cmd)}`), { ...opts, signal: this.abort.signal });
   }
 
-  async forward(socketPath: string): Promise<number> {
-    const port = freeLoopbackPort();
-    const result = await runProcess(
-      this.mux("-O", "forward", "-L", `127.0.0.1:${port}:${socketPath}`, ...this.portArgs(), "--", this.target),
-      { timeoutMs: 15_000, signal: this.abort.signal },
-    );
+  /** Forwards a local Unix socket (in the 0700 control dir, so only this user can connect) to `socketPath` on the worker machine. */
+  async forward(socketPath: string): Promise<string> {
+    // The path is joined with ":" into the -L spec, so it must be plain.
+    if (!/^\/[A-Za-z0-9_.\/@%+=,-]+$/.test(socketPath)) throw new Error("The worker reported an unusable socket path.");
+    const local = join(this.dir, `f${randomBytes(4).toString("hex")}`);
+    rmSync(local, { force: true }); // a stale file would make ssh fail to bind
+    const spec = `${local}:${socketPath}`;
+    const result = await runProcess(this.mux("-O", "forward", "-L", spec, ...this.portArgs(), "--", this.target), {
+      timeoutMs: 15_000,
+      signal: this.abort.signal,
+    });
     if (result.code !== 0) throw new Error(`Could not forward the worker socket: ${tail(result.stderr || result.stdout, 5)}`);
-    return port;
+    this.forwards.push({ local, spec });
+    return local;
   }
 
   rsyncDest(dir: string) {
@@ -107,6 +117,11 @@ export class SshTransport implements Transport {
     this.closed = true;
     this.abort.abort();
     if (!this.master) return;
+    for (const { local, spec } of this.forwards) {
+      await runProcess(this.mux("-O", "cancel", "-L", spec, ...this.portArgs(), "--", this.target), { timeoutMs: 5000 }).catch(() => {});
+      rmSync(local, { force: true });
+    }
+    this.forwards = [];
     await runProcess(this.mux("-O", "exit", ...this.portArgs(), "--", this.target), { timeoutMs: 5000 }).catch(() => {});
     if (this.master.exitCode === null) this.master.kill();
   }

@@ -41,6 +41,17 @@ export type WorkerMethods = {
 const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url
 const proof = z.string().regex(/^[0-9a-f]{64}$/); // hex HMAC-SHA256
 
+/** First line of every connection: who the worker is. Also the health check (docs/spec-nodes.md section 14). */
+export const workerHello = z.object({
+  type: z.literal("hello"),
+  workerId: z.string(),
+  workerName: z.string(),
+  nonceW: nonce,
+  version: z.string(),
+  instance: z.string(),
+  pid: z.number(),
+});
+
 /** Everything a worker receives. The worker parses each incoming message with this. */
 export const controllerToWorker = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pair"), code: z.string().max(32), controllerId: z.string().min(1).max(64), controllerName: z.string().min(1).max(200) }),
@@ -52,7 +63,9 @@ export type ControllerToWorker = z.infer<typeof controllerToWorker>;
 /** Everything a worker sends. The controller parses each incoming message with this. */
 export const workerToController = z.union([
   z.discriminatedUnion("type", [
-    z.object({ type: z.literal("hello"), workerId: z.string(), workerName: z.string(), nonceW: nonce, version: z.string() }),
+    workerHello,
+    // Last line before the worker ends the socket; `code` is a close-codes.ts value.
+    z.object({ type: z.literal("close"), code: z.number() }),
     z.object({ type: z.literal("paired"), workerId: z.string(), workerName: z.string(), secret: nonce }),
     z.object({ type: z.literal("pairError"), error: z.string(), triesLeft: z.number() }),
     z.object({ type: z.literal("ready"), instance: z.string(), startedAt: z.number(), proof }),

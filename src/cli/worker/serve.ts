@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import type { ServerWebSocket } from "bun";
+import type { Socket } from "bun";
 import packageJson from "../../../package.json" with { type: "json" };
 import {
   CLOSE_AUTH_TIMEOUT,
@@ -11,24 +11,28 @@ import {
   type WorkerToController,
   workerMethods,
 } from "../../shared/worker-protocol.ts";
+import { LineFramer, LineTooLong, LineWriter, MAX_FIRST_LINE_BYTES, MAX_LINE_BYTES } from "../line-socket.ts";
 import { openWorkerDb } from "../schema.ts";
 import { handleRequest, invalidMessageResponse } from "../rpc.ts";
 import { checkProof, createNonce, makeProof, normalisePairingCode, pairingCodeMatches } from "./auth.ts";
 import { createWorkerHandlers } from "./handlers.ts";
-import { fetchHealth, pidAlive, runtimePaths, WORKER_HOST } from "./paths.ts";
+import { fetchHealth, pidAlive, runtimePaths } from "./paths.ts";
 
 const AUTH_TIMEOUT_MS = 30_000;
 const PAIR_MIN_INTERVAL_MS = 1000;
 const MAX_UNAUTHED_SOCKETS = 16;
-const MAX_UNAUTHED_MESSAGE_BYTES = 1024;
-const MAX_PAYLOAD_BYTES = 1024 * 1024;
 
 interface SocketData {
   authed: boolean;
+  /** Counted in the unauthenticated limit until it authenticates or closes. */
+  counted: boolean;
+  closing: boolean;
   nonceW: string;
+  framer: LineFramer;
+  writer: LineWriter;
   authTimer?: ReturnType<typeof setTimeout>;
 }
-type Socket = ServerWebSocket<SocketData>;
+type Conn = Socket<SocketData>;
 
 /** The long-lived worker daemon (foreground). Resolves never; exits on SIGTERM/SIGINT. */
 export async function serveWorker(instance: string): Promise<void> {
@@ -45,7 +49,16 @@ export async function serveWorker(instance: string): Promise<void> {
   }
 
   let unauthedCount = 0;
-  const send = (ws: Socket, message: WorkerToController) => ws.send(JSON.stringify(message));
+  const send = (conn: Conn, message: WorkerToController) => conn.data.writer.send(message);
+  /** Sends the close code as a last line, then ends the socket (the Unix-socket form of a WebSocket close). */
+  const close = (conn: Conn, code: number) => {
+    if (conn.data.closing) return;
+    conn.data.closing = true;
+    send(conn, { type: "close", code });
+    conn.data.writer.end();
+    // A peer that never closes its side must not hold the socket (and its slot) forever.
+    setTimeout(() => conn.terminate(), 2000).unref();
+  };
 
   // Pairing by code (docs/spec-nodes.md section 4): one try per second for the whole daemon.
   let lastPairTryAt = 0;
@@ -78,81 +91,96 @@ export async function serveWorker(instance: string): Promise<void> {
     return { type: "paired", workerId: identity.worker_id, workerName: identity.name, secret: secret.toString("base64url") };
   }
 
-  async function onMessage(ws: Socket, raw: string | Buffer): Promise<void> {
-    if (!ws.data.authed && raw.length > MAX_UNAUTHED_MESSAGE_BYTES) return ws.close(CLOSE_BAD_MESSAGE, "bad message");
+  async function onLine(conn: Conn, line: string): Promise<void> {
+    const { data } = conn;
     let json: unknown;
     try {
-      json = JSON.parse(String(raw));
+      json = JSON.parse(line);
     } catch {
-      return ws.close(CLOSE_BAD_MESSAGE, "bad message");
+      return close(conn, CLOSE_BAD_MESSAGE);
     }
     const parsed = controllerToWorker.safeParse(json);
 
-    if (!ws.data.authed) {
-      if (!parsed.success) return ws.close(CLOSE_BAD_MESSAGE, "bad message");
+    if (!data.authed) {
+      if (!parsed.success) return close(conn, CLOSE_BAD_MESSAGE);
       const message = parsed.data;
       if (message.type === "pair") {
-        send(ws, handlePair(message));
+        send(conn, handlePair(message));
         return;
       }
-      if (message.type !== "auth") return ws.close(CLOSE_UNAUTHORIZED, "unauthorized");
+      if (message.type !== "auth") return close(conn, CLOSE_UNAUTHORIZED);
       const row = db.query("SELECT secret FROM controllers WHERE controller_id = ?").get(message.controllerId) as { secret: Uint8Array } | null;
-      if (!row || !checkProof(row.secret, "c", ws.data.nonceW, message.nonceC, message.proof)) {
-        return ws.close(CLOSE_UNAUTHORIZED, "unauthorized");
+      if (!row || !checkProof(row.secret, "c", data.nonceW, message.nonceC, message.proof)) {
+        return close(conn, CLOSE_UNAUTHORIZED);
       }
-      clearTimeout(ws.data.authTimer);
-      ws.data.authed = true;
-      unauthedCount--;
+      clearTimeout(data.authTimer);
+      data.authed = true;
+      data.framer.maxBytes = MAX_LINE_BYTES;
+      if (data.counted) {
+        data.counted = false;
+        unauthedCount--;
+      }
       db.query("UPDATE controllers SET last_seen_at = ? WHERE controller_id = ?").run(Date.now(), message.controllerId);
-      send(ws, { type: "ready", instance, startedAt, proof: makeProof(row.secret, "w", message.nonceC, ws.data.nonceW) });
+      send(conn, { type: "ready", instance, startedAt, proof: makeProof(row.secret, "w", message.nonceC, data.nonceW) });
       return;
     }
 
     if (!parsed.success) {
       const answer = invalidMessageResponse(json);
-      if (answer) send(ws, answer);
+      if (answer) send(conn, answer);
       return;
     }
     if (parsed.data.type !== "request") return;
-    send(ws, await handleRequest(workerMethods, handlers, parsed.data));
+    send(conn, await handleRequest(workerMethods, handlers, parsed.data));
   }
 
-  const server = Bun.serve<SocketData>({
+  // Only a Unix socket in a 0700 dir: no TCP port, so no other user can reach the worker.
+  const server = Bun.listen<SocketData>({
     unix: paths.socket,
-    development: false,
-    error() {
-      return new Response("Internal Server Error", { status: 500 });
-    },
-    fetch(request, server) {
-      // Browsers always send Origin on WebSockets; no legitimate client of this socket does.
-      if (request.headers.has("origin") || request.headers.get("host") !== WORKER_HOST) {
-        return new Response("Forbidden", { status: 403 });
-      }
-      const url = new URL(request.url);
-      if (url.pathname === "/health" && request.method === "GET") {
-        return Response.json({ version: packageJson.version, instance, workerId: identity.worker_id, pid: process.pid });
-      }
-      if (url.pathname === "/ws") {
-        if (unauthedCount >= MAX_UNAUTHED_SOCKETS) return new Response("Too many connections", { status: 503 });
+    socket: {
+      open(conn) {
+        conn.data = { authed: false, counted: false, closing: false, nonceW: createNonce(), framer: new LineFramer(MAX_FIRST_LINE_BYTES), writer: new LineWriter(conn) };
+        if (unauthedCount >= MAX_UNAUTHED_SOCKETS) {
+          conn.data.closing = true;
+          conn.end();
+          return;
+        }
         unauthedCount++;
-        if (server.upgrade(request, { data: { authed: false, nonceW: createNonce() } })) return undefined;
-        unauthedCount--;
-        return new Response("Expected a WebSocket", { status: 426 });
-      }
-      return new Response("Not found", { status: 404 });
-    },
-    websocket: {
-      data: {} as SocketData,
-      maxPayloadLength: MAX_PAYLOAD_BYTES,
-      open(ws) {
-        ws.data.authTimer = setTimeout(() => ws.close(CLOSE_AUTH_TIMEOUT, "auth timeout"), AUTH_TIMEOUT_MS);
-        send(ws, { type: "hello", workerId: identity.worker_id, workerName: identity.name, nonceW: ws.data.nonceW, version: packageJson.version });
+        conn.data.counted = true;
+        conn.data.authTimer = setTimeout(() => close(conn, CLOSE_AUTH_TIMEOUT), AUTH_TIMEOUT_MS);
+        send(conn, {
+          type: "hello",
+          workerId: identity.worker_id,
+          workerName: identity.name,
+          nonceW: conn.data.nonceW,
+          version: packageJson.version,
+          instance,
+          pid: process.pid,
+        });
       },
-      message: onMessage,
-      close(ws) {
-        clearTimeout(ws.data.authTimer);
-        if (!ws.data.authed) unauthedCount--;
+      data(conn, chunk) {
+        if (conn.data.closing) return;
+        conn.data.framer.push(chunk);
+        try {
+          for (let line = conn.data.framer.next(); line !== undefined && !conn.data.closing; line = conn.data.framer.next()) {
+            void onLine(conn, line).catch(() => close(conn, CLOSE_BAD_MESSAGE));
+          }
+        } catch (error) {
+          if (error instanceof LineTooLong) close(conn, CLOSE_BAD_MESSAGE);
+          else throw error;
+        }
       },
+      drain(conn) {
+        conn.data.writer.flush();
+      },
+      close(conn) {
+        clearTimeout(conn.data.authTimer);
+        if (conn.data.counted) {
+          conn.data.counted = false;
+          unauthedCount--;
+        }
+      },
+      error() {},
     },
   });
 
@@ -161,7 +189,7 @@ export async function serveWorker(instance: string): Promise<void> {
   console.log(`worker ${instance} listening on ${paths.socket}, pid ${process.pid}`);
 
   const shutdown = () => {
-    void server.stop(true);
+    server.stop(true);
     unlinkQuietly(paths.socket);
     // Only remove the pid file if it is still ours.
     try {

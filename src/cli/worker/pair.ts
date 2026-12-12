@@ -41,7 +41,7 @@ export async function runPair(options: { instance: string; newCode: boolean }): 
       console.log(`The code works for 15 minutes and ${TRIES} tries. Press Ctrl+C to cancel.`);
     };
 
-    // Our row is removed on Ctrl+C or SIGTERM, so a dead `worker` never leaves pairing open.
+    // Our row is removed on Ctrl+C, SIGTERM or SIGHUP, so a dead `worker` never leaves pairing open.
     const cancel = () => {
       try {
         db.query("DELETE FROM pairing WHERE owner_pid = ?").run(process.pid);
@@ -50,6 +50,7 @@ export async function runPair(options: { instance: string; newCode: boolean }): 
     };
     process.on("SIGINT", cancel);
     process.on("SIGTERM", cancel);
+    process.on("SIGHUP", cancel); // the terminal was closed
 
     openCode();
     for (;;) {

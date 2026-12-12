@@ -1,10 +1,10 @@
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { workerHello } from "../../shared/worker-protocol.ts";
+import { LineFramer, MAX_LINE_BYTES } from "../line-socket.ts";
 import { stateDir } from "../state.ts";
 
 export const INSTANCE_PATTERN = /^(main|dev-[0-9a-f]{10})$/;
-/** The only Host header the worker accepts. */
-export const WORKER_HOST = "sf-worker";
 
 export function parseInstance(value: string | undefined): string {
   const id = value ?? "main";
@@ -28,13 +28,13 @@ export function runtimePaths(instance: string): RuntimePaths {
   return { dir, socket: join(dir, "worker.sock"), pid: join(dir, "worker.pid"), log: join(dir, "worker.log") };
 }
 
-/** Is a process with this pid running (any user)? */
+/** Is a process of this user with this pid running? EPERM means another user's process (a reused pid): not ours. */
 export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+  } catch {
+    return false;
   }
 }
 
@@ -45,17 +45,37 @@ export interface Health {
   pid: number;
 }
 
-/** Asks the daemon on `socket` for /health. Undefined when nothing (valid) answers. */
-export async function fetchHealth(socket: string): Promise<Health | undefined> {
-  try {
-    const response = await fetch(`http://${WORKER_HOST}/health`, { unix: socket, signal: AbortSignal.timeout(2000) });
-    if (!response.ok) return undefined;
-    const body = (await response.json()) as Partial<Health>;
-    if (typeof body.version !== "string" || typeof body.pid !== "number" || typeof body.workerId !== "string" || typeof body.instance !== "string") {
-      return undefined;
-    }
-    return body as Health;
-  } catch {
-    return undefined;
-  }
+/** Connects to the daemon on `socket`, reads its `hello` line and closes. Undefined when nothing (valid) answers. */
+export function fetchHealth(socket: string): Promise<Health | undefined> {
+  return new Promise((resolve) => {
+    const framer = new LineFramer(MAX_LINE_BYTES);
+    let done = false;
+    const finish = (health: Health | undefined, conn?: { end(): void }) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      conn?.end();
+      resolve(health);
+    };
+    const timer = setTimeout(() => finish(undefined), 2000);
+    Bun.connect({
+      unix: socket,
+      socket: {
+        data(conn, chunk) {
+          framer.push(chunk);
+          try {
+            const line = framer.next();
+            if (line === undefined) return;
+            const hello = workerHello.safeParse(JSON.parse(line));
+            finish(hello.success ? hello.data : undefined, conn);
+          } catch {
+            finish(undefined, conn);
+          }
+        },
+        close: () => finish(undefined),
+        error: () => finish(undefined),
+        connectError: () => finish(undefined),
+      },
+    }).catch(() => finish(undefined));
+  });
 }

@@ -35,11 +35,11 @@ Engineering choices:
 - Keys or agent only (decision 17). No password handling anywhere.
 - One ControlMaster per (instance, worker), owned by the controller:
   `ssh -M -N -S <ctl> -o ControlPersist=no -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes [-p <port>] -- <target>`
-- Everything else rides on it with `-S <ctl>`: probe, Bun install, `ensure`, rsync, the tunnel (`ssh -S <ctl> -O forward -L 127.0.0.1:<freeLocalPort>:<remoteSocket>`).
-- Worker listener: Unix socket in a 0700 dir (decision 13). The tunnel maps a local loopback port to it. Socket path comes from `ensure` output, so no port guessing.
+- Everything else rides on it with `-S <ctl>`: probe, Bun install, `ensure`, rsync, the tunnel (`ssh -S <ctl> -O forward -L <localSocket>:<remoteSocket>`; `-O cancel` on close).
+- Worker listener: Unix socket in a 0700 dir (decision 13). The tunnel maps a local Unix socket (in the 0700 dir next to the control socket, short path for the 108-byte limit) to it. No TCP port anywhere (decision 25). Socket path comes from `ensure` output.
 - `BatchMode=yes`: no password or host-key prompts in our code. On failure, show ssh's stderr plus a hint ("run `ssh <target>` once in a terminal" / "set up a key").
 - Link state machine (`nodes/link.ts`): `offline -> ssh -> probe -> [install] -> ensure -> tunnel -> auth -> connected`. Any failure or master exit: back to `offline`, retry with backoff 1 s, 2 s ... 30 s max (+-20 % jitter), reset on success. Browser "Retry now" skips the wait.
-- Controller-to-worker connection: Bun `WebSocket` client to `ws://127.0.0.1:<freeLocalPort>/ws`, Host `sf-worker`, no Origin.
+- Controller-to-worker connection: `Bun.connect({unix})` to the worker socket (local: directly; ssh: the forwarded local socket), newline-delimited JSON (section 14).
 - Shutdown: close sockets, `ssh -S <ctl> -O exit`.
 - Target input is validated: `^[A-Za-z0-9._@\[\]:-]+$`, must not start with `-`, always after `--`. Remote commands are fixed strings plus validated instance ids / version strings; user input never reaches a remote shell.
 
@@ -242,7 +242,8 @@ Steps 4-7 can be checked by hand with `localhost` as SSH target (needs sshd + ke
 
 New invariants for CLAUDE.md:
 - The worker never listens on a network address: Unix socket in a 0700 dir.
-- Worker WS rejects any request with an `Origin` header and any Host other than `sf-worker`.
+- No TCP on the controller-worker path (no HTTP, so no Host/Origin checks): only 0600 Unix sockets in 0700 dirs, so other local users cannot reach a worker.
+- `pidAlive` treats EPERM as dead; `worker` removes its pairing row on SIGINT, SIGTERM and SIGHUP; the controller stores a pairing secret only after the worker's ready proof checks out.
 - Controller and worker prove a shared 256-bit per-pair secret both ways by HMAC over fresh nonces; the secret is never sent after pairing; compares are constant time.
 - Pairing is open only while `worker` shows a code; 40-bit code, stored only as a salted hash, 5 tries per code, 1 try/s, 15 min max.
 - Databases are 0600 (incl. `-wal`/`-shm`) in 0700 dirs, `secure_delete` on.
@@ -285,11 +286,12 @@ The controller copies its own code to the worker over SSH, the same way as dev s
 ## 14. Implementation contract (lead)
 
 - Worker wire protocol lives in `src/shared/worker-protocol.ts` (not `protocol.ts`): `workerMethods`, `workerEvents`, handshake schemas. Nonces 32 random bytes, base64url. Proofs: hex HMAC-SHA256. Secret in `paired`: base64url.
-- Messages worker -> controller: `hello {workerId, workerName, nonceW, version}`, `paired {workerId, workerName, secret}`, `pairError {error, triesLeft}`, `ready {instance, startedAt, proof}`, `response`, `event`. Controller -> worker: `pair {code, controllerId, controllerName}`, `auth {controllerId, nonceC, proof}`, `request`.
+- Framing: one JSON object per `\n`-terminated line over a Unix stream socket (`src/cli/line-socket.ts`). A line over 1 MiB, or a first line over 1 KiB (until authed), closes the socket. A WS close code becomes a last `{type:"close", code}` line, then end. The health check is the `hello` line (ensure connects, reads it, closes).
+- Messages worker -> controller: `hello {workerId, workerName, nonceW, version, instance, pid}`, `close {code}`, `paired {workerId, workerName, secret}`, `pairError {error, triesLeft}`, `ready {instance, startedAt, proof}`, `response`, `event`. Controller -> worker: `pair {code, controllerId, controllerName}`, `auth {controllerId, nonceC, proof}`, `request`.
 - After `paired` the controller sends `auth` on the same socket. A worker closes sockets that are not authed after 30 s (4408), and with 4401 on wrong proof or unknown controller.
-- At `needs pairing` the link keeps the SSH master and tunnel but closes the WS. `workers.pair` opens a new WS and sends `pair`.
+- At `needs pairing` the link keeps the SSH master and tunnel but closes the socket. `workers.pair` opens a new connection and sends `pair`.
 - Worker close codes reuse `close-codes.ts`.
-- Remote/local command runner interface (`nodes/transport.ts`): `run(cmd: string, stdin?: string): Promise<{code, stdout, stderr}>`, `forward(socketPath): Promise<port>`, `close()`. `ssh.ts` and `local.ts` implement it.
+- Remote/local command runner interface (`nodes/transport.ts`): `run(cmd: string, stdin?: string): Promise<{code, stdout, stderr}>`, `forward(socketPath): Promise<localSocketPath>`, `close()`. `ssh.ts` and `local.ts` implement it.
 
 ## Open questions
 

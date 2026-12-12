@@ -1,6 +1,6 @@
+import type { Socket } from "bun";
 import { z } from "zod";
 import {
-  CLOSE_BAD_MESSAGE,
   CLOSE_UNAUTHORIZED,
   workerEvents,
   workerMethods,
@@ -8,6 +8,7 @@ import {
   type WorkerMethodName,
   type WorkerMethods,
 } from "../../shared/worker-protocol.ts";
+import { LineFramer, LineWriter, MAX_LINE_BYTES } from "../line-socket.ts";
 import { checkProof, createNonce, makeProof } from "../worker/auth.ts";
 import { shq, tail, type Transport } from "./transport.ts";
 
@@ -41,8 +42,9 @@ export interface ControllerIdentity {
 }
 
 /**
- * The controller's WebSocket to one worker (through a loopback port). Opening it runs the whole
- * handshake: hello, auth, ready, and the worker's proof is verified before anything is trusted.
+ * The controller's connection to one worker: newline-delimited JSON over the worker's Unix
+ * socket (docs/spec-nodes.md section 14). Opening it runs the whole handshake: hello, auth,
+ * ready, and the worker's proof is verified before anything is trusted.
  */
 export class WorkerSocket {
   private nextId = 1;
@@ -52,73 +54,80 @@ export class WorkerSocket {
   private resolveClosed!: (code: number) => void;
   instance = "";
   startedAt = 0;
-  private constructor(
-    private ws: WebSocket,
-    private onEvent: (name: string, data: unknown) => void,
-  ) {
+  private conn?: Socket<unknown>;
+  private writer?: LineWriter;
+  private constructor(private onEvent: (name: string, data: unknown) => void) {
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
   }
 
   /**
    * With `pairing`, `secret` is not known yet: after hello the code is sent, and the secret from
-   * `paired` (handed to `pairing.onPaired` so it is stored at once) is used for auth on the same socket.
+   * `paired` is used for auth on the same socket. It is handed to `pairing.onPaired` (to be stored)
+   * only after the worker's ready proof checked out.
    */
   static open(
-    port: number,
+    socketPath: string,
     secret: Uint8Array | undefined,
     controller: ControllerIdentity,
     onEvent: (name: string, data: unknown) => void = () => {},
     pairing?: { code: string; onPaired(workerId: string, secret: Uint8Array): void },
   ): Promise<WorkerSocket> {
-    // The worker only accepts Host "sf-worker" and no Origin header.
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: "sf-worker" } } as unknown as string[]);
-    const socket = new WorkerSocket(ws, onEvent);
+    const socket = new WorkerSocket(onEvent);
     return new Promise((resolve, reject) => {
       let phase: "hello" | "paired" | "ready" | "open" = "hello";
       let nonceW = "";
       let nonceC = "";
+      let pairedWorkerId = "";
+      let closeCode = 1006; // closed without a close line
+      let finished = false;
+      const framer = new LineFramer(MAX_LINE_BYTES);
       const timer = setTimeout(() => fail(new Error("the worker did not answer the handshake in time")), OPEN_TIMEOUT_MS);
       const fail = (error: Error) => {
         clearTimeout(timer);
         reject(error);
-        ws.close(CLOSE_BAD_MESSAGE, "handshake failed");
+        socket.close();
       };
       const sendAuth = () => {
         nonceC = createNonce();
         phase = "ready";
-        ws.send(JSON.stringify({ type: "auth", controllerId: controller.id, nonceC, proof: makeProof(secret!, "c", nonceW, nonceC) }));
+        socket.send({ type: "auth", controllerId: controller.id, nonceC, proof: makeProof(secret!, "c", nonceW, nonceC) });
       };
+      const bad = (text: string) => (phase === "open" ? socket.close() : fail(new Error(text)));
 
-      ws.onmessage = (event) => {
+      const onLine = (line: string) => {
         let json: unknown;
         try {
-          json = JSON.parse(String(event.data));
+          json = JSON.parse(line);
         } catch {
-          return phase === "open" ? ws.close(CLOSE_BAD_MESSAGE, "bad message") : fail(new Error("the worker sent invalid JSON"));
+          return bad("the worker sent invalid JSON");
         }
         const parsed = workerToController.safeParse(json);
-        if (!parsed.success) {
-          return phase === "open" ? ws.close(CLOSE_BAD_MESSAGE, "bad message") : fail(new Error("the worker sent an unexpected message"));
-        }
+        if (!parsed.success) return bad("the worker sent an unexpected message");
         const message = parsed.data;
+        if (message.type === "close") {
+          closeCode = message.code;
+          return;
+        }
 
         if (phase === "hello") {
           if (message.type !== "hello") return fail(new Error(`expected hello from the worker, got ${message.type}`));
           nonceW = message.nonceW;
           if (pairing) {
             phase = "paired";
-            ws.send(JSON.stringify({ type: "pair", code: pairing.code, controllerId: controller.id, controllerName: controller.name }));
+            socket.send({ type: "pair", code: pairing.code, controllerId: controller.id, controllerName: controller.name });
           } else sendAuth();
         } else if (phase === "paired") {
           if (message.type === "pairError") return fail(new PairRejected(message.error, message.triesLeft));
           if (message.type !== "paired") return fail(new Error(`expected paired from the worker, got ${message.type}`));
           secret = new Uint8Array(Buffer.from(message.secret, "base64url"));
-          pairing!.onPaired(message.workerId, secret);
+          pairedWorkerId = message.workerId;
           sendAuth();
         } else if (phase === "ready") {
           if (message.type !== "ready") return fail(new Error(`expected ready from the worker, got ${message.type}`));
           // The worker must prove it knows the secret too (a stale or squatting listener cannot).
           if (!checkProof(secret!, "w", nonceC, nonceW, message.proof)) return fail(new Error("the worker's proof is wrong; not trusting it"));
+          // Only now is the secret worth storing.
+          pairing?.onPaired(pairedWorkerId, secret!);
           phase = "open";
           socket.instance = message.instance;
           socket.startedAt = message.startedAt;
@@ -128,18 +137,54 @@ export class WorkerSocket {
           socket.receive(message);
         }
       };
-      ws.onclose = (event) => {
+
+      const onClose = () => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
-        if (phase !== "open") reject(event.code === CLOSE_UNAUTHORIZED ? new AuthRejected() : new Error(`the worker closed the connection during the handshake (code ${event.code})`));
+        if (phase !== "open") reject(closeCode === CLOSE_UNAUTHORIZED ? new AuthRejected() : new Error(`the worker closed the connection during the handshake (code ${closeCode})`));
         for (const [id, waiting] of socket.pending) {
           clearTimeout(waiting.timer);
           waiting.reject(new Error("The worker connection was lost."));
           socket.pending.delete(id);
         }
-        socket.resolveClosed(event.code);
+        socket.resolveClosed(closeCode);
       };
-      ws.onerror = () => {}; // onclose follows and carries the outcome
+
+      Bun.connect({
+        unix: socketPath,
+        socket: {
+          open(conn) {
+            socket.conn = conn;
+            socket.writer = new LineWriter(conn);
+          },
+          data(_conn, chunk) {
+            framer.push(chunk);
+            try {
+              for (let line = framer.next(); line !== undefined && !finished; line = framer.next()) onLine(line);
+            } catch {
+              bad("the worker sent a line that is too long");
+            }
+          },
+          drain: () => socket.writer?.flush(),
+          close: onClose,
+          error: () => {}, // close follows and carries the outcome
+          connectError: (_conn, error) => {
+            clearTimeout(timer);
+            finished = true;
+            reject(new Error(`could not connect to the worker socket: ${error.message}`));
+          },
+        },
+      }).catch((error: Error) => {
+        clearTimeout(timer);
+        finished = true;
+        reject(new Error(`could not connect to the worker socket: ${error.message}`));
+      });
     });
+  }
+
+  private send(message: unknown): void {
+    this.writer?.send(message);
   }
 
   private receive(message: z.infer<typeof workerToController>): void {
@@ -171,12 +216,16 @@ export class WorkerSocket {
         reject(new Error(`${method} timed out after ${CALL_TIMEOUT_MS / 1000} s`));
       }, CALL_TIMEOUT_MS);
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, schema: workerMethods[method].result, timer });
-      this.ws.send(JSON.stringify({ type: "request", id, method, params }));
+      this.send({ type: "request", id, method, params });
     });
   }
 
   close(): void {
-    this.ws.close(1000, "closing");
+    if (this.writer) this.writer.end();
+    else this.conn?.end();
+    // The worker answers a FIN with its own; do not wait for a peer that never does.
+    const conn = this.conn;
+    if (conn) setTimeout(() => conn.terminate(), 2000).unref();
   }
 }
 

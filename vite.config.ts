@@ -7,7 +7,13 @@ const cliPort = process.env.SOFTWARE_FACTORY_CLI_PORT;
 export default defineConfig({
   root: "src/web",
   plugins: [react()],
-  server: cliPort ? { proxy: { "/ws": { target: `ws://127.0.0.1:${cliPort}`, ws: true } } } : {},
+  server: cliPort
+    ? {
+        proxy: { "/ws": { target: `ws://127.0.0.1:${cliPort}`, ws: true } },
+        // Set with `--tailnet`: the machine's Tailscale name, which `tailscale serve` forwards as Host.
+        allowedHosts: process.env.SOFTWARE_FACTORY_TAILNET_HOST ? [process.env.SOFTWARE_FACTORY_TAILNET_HOST] : [],
+      }
+    : {},
   build: {
     outDir: "../../dist/web",
     emptyOutDir: true,

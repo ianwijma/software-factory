@@ -43,7 +43,8 @@ Do these in order, without being asked:
 | `worker serve\|ensure\|stop` | Internal (controller runs them, over SSH or locally). `serve` = daemon, `ensure` = start it and print `SF-ENSURE {...}` (`--adopt`: secret on stdin), `stop` = stop it |
 
 - There are no tests (see Priorities).
-- CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port; in dev it is the browser-facing Vite port), `-h/--help`
+- CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port; in dev it is the browser-facing Vite port), `--tailnet`, `-h/--help`
+- `--tailnet` (decision 31, `src/cli/tailnet.ts`): runs `tailscale serve --bg --https=<port>` to the app and prints a second link `https://<machine>.<tailnet>.ts.net:<port>/#token=...` for the user's other Tailscale machines; turned off again on Ctrl+C. Its origin and host are added to the allowlists (and to Vite's `allowedHosts` in dev). Day to day: `bun run dev -- --no-open --tailnet`. One-time manual step: enable Serve/HTTPS for the tailnet (the error prints the link).
 - Remote use (decision 12): the app stays on 127.0.0.1. Inside an SSH session (`SSH_CONNECTION`) no browser is opened and the `ssh -N -L <port>:127.0.0.1:<port> user@host` command for the user's own machine is printed (`remoteHint` in `dev.ts`). Same port on both ends, because of the Host allowlist.
 
 ## Architecture
@@ -111,7 +112,7 @@ Manual steps (not automatic):
 
 ## Security invariants (do not break)
 
-- Server binds to `127.0.0.1` only.
+- Server binds to `127.0.0.1` only. `--tailnet` does not change that: Tailscale proxies to loopback, tailnet devices only, never `tailscale funnel`.
 - A fresh 256-bit token is made per run (`createToken`), compared in constant time (`tokenMatches`).
 - The token is printed in the URL fragment (`/#token=...`). `connection.ts` moves it to `sessionStorage` and strips it from the address bar.
 - The token is never on a command line (`ps`). `open-browser.ts` opens a `file://` redirect page (mode 0600, in a 0700 `mkdtemp` dir) that does `location.replace(url)`. It is deleted as soon as the first tab authenticates (`onClientCount` in `main.ts`), after 30 s, and on shutdown. Measured: the default Snap Firefox can open it from the OS temp dir.

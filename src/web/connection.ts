@@ -86,7 +86,7 @@ class Connection {
   }
 
   private open() {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     this.ws = ws;
     // The token goes in the first message, never in the URL, so it stays out of logs.
     ws.onopen = () => this.send({ type: "auth", token: this.token! });

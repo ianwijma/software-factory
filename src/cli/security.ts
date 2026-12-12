@@ -13,9 +13,9 @@ export function tokenMatches(expected: string, given: unknown): boolean {
   return timingSafeEqual(a, b);
 }
 
-export function securityHeaders(origin: string): Record<string, string> {
-  // 'self' does not cover ws:// in every browser, so the WebSocket origin is listed too.
-  const wsOrigin = origin.replace(/^http/, "ws");
+export function securityHeaders(origins: string[]): Record<string, string> {
+  // 'self' does not cover ws:// in every browser, so the WebSocket origins are listed too.
+  const wsOrigin = origins.map((origin) => origin.replace(/^http/, "ws")).join(" ");
   return {
     "Content-Security-Policy": [
       "default-src 'self'",

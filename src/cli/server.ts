@@ -155,7 +155,7 @@ export function startServer(options: ServerOptions): AppServer {
       if (!options.webDir || request.method !== "GET") {
         return new Response("Not found", { status: 404 });
       }
-      return serveStatic(options.webDir, url.pathname, securityHeaders(origin));
+      return serveStatic(options.webDir, url.pathname, securityHeaders([...allowedOrigins]));
     },
 
     websocket: {

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { openBrowser } from "./open-browser.ts";
 import { createToken } from "./security.ts";
 import { instanceId } from "./state.ts";
+import { startTailnetServe } from "./tailnet.ts";
 
 const projectRoot = resolve(import.meta.dir, "../..");
 
@@ -14,12 +15,12 @@ const projectRoot = resolve(import.meta.dir, "../..");
  * connections, so neither Vite's /ws proxy nor its hot reload socket work
  * in-process.
  */
-export async function startViteDevServer(cliPort: number, port: number): Promise<{ origin: string; exited: Promise<number>; stop(): Promise<void> }> {
+export async function startViteDevServer(cliPort: number, port: number, tailnetHost?: string): Promise<{ origin: string; exited: Promise<number>; stop(): Promise<void> }> {
   const child = Bun.spawn(
     ["node", resolve(projectRoot, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort", "--clearScreen", "false"],
     {
       cwd: projectRoot,
-      env: { ...process.env, SOFTWARE_FACTORY_CLI_PORT: String(cliPort) },
+      env: { ...process.env, SOFTWARE_FACTORY_CLI_PORT: String(cliPort), SOFTWARE_FACTORY_TAILNET_HOST: tailnetHost ?? "" },
       stdin: "ignore",
       stdout: "inherit",
       stderr: "inherit",
@@ -52,6 +53,7 @@ export const DEV_ENV = {
   token: "SOFTWARE_FACTORY_DEV_TOKEN",
   port: "SOFTWARE_FACTORY_DEV_PORT",
   origin: "SOFTWARE_FACTORY_DEV_ORIGIN",
+  tailnetOrigin: "SOFTWARE_FACTORY_DEV_TAILNET_ORIGIN",
 } as const;
 
 /**
@@ -59,7 +61,7 @@ export const DEV_ENV = {
  * Vite and the one browser tab. The CLI runs as a child under `bun --watch`, so
  * it restarts on a code change while the tab keeps its token and reconnects.
  */
-export async function runDevSupervisor(options: { port?: number; open: boolean }): Promise<void> {
+export async function runDevSupervisor(options: { port?: number; open: boolean; tailnet: boolean }): Promise<void> {
   const token = createToken();
   const cliPort = freePort();
   // The browser-facing port (Vite proxies /ws, so this is the only one to tunnel): explicit, or stable per checkout.
@@ -68,13 +70,14 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
     console.error(`Port ${vitePort} is already in use.`);
     process.exit(1);
   }
-  const vite = await startViteDevServer(cliPort, vitePort);
+  const tailnet = options.tailnet ? await startTailnetServe(vitePort).catch(fail) : undefined;
+  const vite = await startViteDevServer(cliPort, vitePort, tailnet && new URL(tailnet.origin).hostname);
 
   const cli = Bun.spawn(
     [process.execPath, "--watch", "--no-clear-screen", resolve(projectRoot, "src/cli/main.ts"), "--dev-child"],
     {
       cwd: process.cwd(),
-      env: { ...process.env, [DEV_ENV.token]: token, [DEV_ENV.port]: String(cliPort), [DEV_ENV.origin]: vite.origin },
+      env: { ...process.env, [DEV_ENV.token]: token, [DEV_ENV.port]: String(cliPort), [DEV_ENV.origin]: vite.origin, [DEV_ENV.tailnetOrigin]: tailnet?.origin ?? "" },
       stdin: "ignore",
       stdout: "inherit",
       stderr: "inherit",
@@ -86,10 +89,11 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
   console.log(`\n  ${url}\n`);
   console.log("This link holds a secret for this run. Edits to src/web hot reload; edits to src/cli restart the CLI. Press Ctrl+C to stop.");
 
-  const remote = remoteHint(vitePort);
+  if (tailnet) console.log(`\nFrom your other Tailscale machines, open:\n\n  ${tailnet.origin}/#token=${token}\n`);
+  const remote = tailnet ? undefined : remoteHint(vitePort);
   if (remote) console.log(remote);
 
-  const open = options.open && !remote;
+  const open = options.open && !remote && !(tailnet && process.env.SSH_CONNECTION);
   const opened = open ? await openBrowser(url) : undefined;
   if (open && !opened) console.log("Could not open a browser. Open the link above yourself.");
 
@@ -101,7 +105,7 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
     cli.kill("SIGUSR2");
     await Promise.race([cli.exited, Bun.sleep(30_000)]);
     cli.kill("SIGTERM");
-    await Promise.allSettled([opened?.cleanup(), vite.stop(), cli.exited]);
+    await Promise.allSettled([opened?.cleanup(), vite.stop(), cli.exited, tailnet?.stop()]);
     // The local worker daemon (bun --watch) outlives the restarting CLI child; a clean exit stops it.
     await Bun.spawn([process.execPath, resolve(projectRoot, "src/cli/main.ts"), "worker", "stop", "--instance", instanceId(true)], {
       stdin: "ignore",
@@ -114,6 +118,11 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
   process.on("SIGTERM", () => void shutdown(0));
   void cli.exited.then(() => shutdown(1));
   void vite.exited.then(() => shutdown(1));
+}
+
+function fail(error: unknown): never {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
 }
 
 /**

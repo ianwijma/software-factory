@@ -32,6 +32,8 @@ Usage: software-factory [options]
   --no-open     Do not open the browser, only print the link
   --port <n>    Port to listen on (default: a free port; with --dev: a stable port
                 per checkout in 4000-4999, the next free one if taken)
+  --tailnet     Also reachable from your other Tailscale machines (tailscale serve,
+                HTTPS); a second link is printed. The app still listens on 127.0.0.1
   -h, --help    Show this help
 
 Manage this instance's workers from the console, without the browser (an agent
@@ -76,6 +78,7 @@ const { values } = parseArgs({
     "dev-child": { type: "boolean", default: false },
     "no-open": { type: "boolean", default: false },
     port: { type: "string" },
+    tailnet: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -96,14 +99,14 @@ if (values.port !== undefined) {
 
 if (values.dev) {
   const { runDevSupervisor } = await import("./dev.ts");
-  await runDevSupervisor({ port, open: !values["no-open"] });
+  await runDevSupervisor({ port, open: !values["no-open"], tailnet: values.tailnet });
 } else {
   await runCli();
 }
 
 async function runCli() {
   // Only the dev supervisor's child (--dev-child) reads the environment; a normal run ignores it.
-  let dev: { token: string; port: number; origin: string } | undefined;
+  let dev: { token: string; port: number; origin: string; tailnetOrigin?: string } | undefined;
   if (values["dev-child"]) {
     const { DEV_ENV } = await import("./dev.ts");
     const env = { token: process.env[DEV_ENV.token], port: Number(process.env[DEV_ENV.port]), origin: process.env[DEV_ENV.origin] };
@@ -111,7 +114,7 @@ async function runCli() {
       console.error("--dev-child is started by `--dev` and needs its environment.");
       process.exit(1);
     }
-    dev = { token: env.token, port: env.port, origin: env.origin };
+    dev = { token: env.token, port: env.port, origin: env.origin, tailnetOrigin: process.env[DEV_ENV.tailnetOrigin] || undefined };
   }
 
   // Which instance this is, and its private state folder (0700). Nothing is stored in it yet.
@@ -161,8 +164,11 @@ async function runCli() {
   registry.setEventListener((event) => server.broadcast("worker.event", event));
   registry.start();
 
+  let tailnet: { origin: string; stop(): Promise<void> } | undefined;
+
   async function shutdown() {
     await opened?.cleanup();
+    await tailnet?.stop();
     stopControl();
     await server.stop();
     await registry.stop(); // closes sockets and ssh masters; stops the local worker (normal mode); remote daemons keep running
@@ -174,6 +180,7 @@ async function runCli() {
   if (dev) {
     // The supervisor owns the token, Vite, the link and the browser tab.
     server.allowOrigin(dev.origin);
+    if (dev.tailnetOrigin) server.allowOrigin(dev.tailnetOrigin);
     // SIGUSR2 = "final stop" from the supervisor (Ctrl+C): stop every worker daemon too. A `bun --watch` restart does not send it.
     process.on("SIGUSR2", () => void registry.stopWorkers().finally(shutdown));
     console.log(`CLI (re)started, pid ${process.pid}`);
@@ -188,12 +195,24 @@ async function runCli() {
   console.log(`\n  ${url}\n`);
   console.log("This link holds a secret for this run. Press Ctrl+C to stop.");
 
+  if (values.tailnet) {
+    const { startTailnetServe } = await import("./tailnet.ts");
+    try {
+      tailnet = await startTailnetServe(server.port);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      await shutdown();
+    }
+    server.allowOrigin(tailnet!.origin);
+    console.log(`From your other Tailscale machines, open:\n\n  ${tailnet!.origin}/#token=${server.token}\n`);
+  }
+
   const { remoteHint } = await import("./dev.ts");
-  const remote = remoteHint(server.port);
+  const remote = tailnet ? undefined : remoteHint(server.port);
   if (remote) console.log(remote);
 
   // The browser gets a private redirect file, never the URL: command lines are public to `ps`.
-  if (!values["no-open"] && !remote) {
+  if (!values["no-open"] && !remote && !(tailnet && process.env.SSH_CONNECTION)) {
     opened = await openBrowser(url);
     if (!opened) {
       console.log("Could not open a browser. Open the link above yourself.");

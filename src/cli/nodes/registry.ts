@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
 import { workerMethods, type WorkerMethodName } from "../../shared/worker-protocol.ts";
+import { readDevWorkerTargets } from "./dev-list.ts";
 import { watchCode } from "./dev-watch.ts";
 import { Link } from "./link.ts";
 import { LocalTransport } from "./local.ts";
@@ -47,8 +48,18 @@ export class WorkerRegistry {
   /** Starts a link for every stored worker, the local one first. */
   start() {
     for (const worker of this.list()) this.startLink(worker.id);
+    if (!this.dev) return;
+    // Dev: the machines in the user's dev-workers list are added to every worktree's instance, so a new worktree needs no `add`.
+    for (const target of readDevWorkerTargets()) {
+      if (this.list().some((worker) => worker.sshTarget === target)) continue;
+      try {
+        this.add({ name: target, sshTarget: target });
+      } catch (error) {
+        console.log(`dev worker ${target} not added: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     // Dev: a code change is copied to every connected managed worker (it restarts under `bun --watch`).
-    if (this.dev) this.unwatch = watchCode(projectRoot, () => void Promise.allSettled([...this.links.values()].map((link) => link.resync())));
+    this.unwatch = watchCode(projectRoot, () => void Promise.allSettled([...this.links.values()].map((link) => link.resync())));
   }
 
   private unwatch?: () => void;

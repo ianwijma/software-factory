@@ -34,6 +34,11 @@ Do these in order, without being asked:
 | `bun run build` | `vite build` into `dist/web` (required before `start`) |
 | `bun run start` | Run the CLI against `dist/web` |
 | `bun run typecheck` | `tsc --noEmit` |
+| `software-factory` | Controller + browser app. Always also starts and links a built-in local worker |
+| `software-factory worker [--new-code]` | User-facing, on a worker machine. Starts the daemon detached; while unpaired shows a pairing code and waits. `--new-code` pairs another controller |
+| `software-factory controllers` | Lists the controllers paired with this worker |
+| `software-factory unpair <id\|--all>` | Removes paired controllers |
+| `worker serve\|ensure\|stop` | Internal (controller runs them, over SSH or locally). `serve` = daemon, `ensure` = start it and print `SF-ENSURE {...}` (`--adopt`: secret on stdin), `stop` = stop it |
 
 - There are no tests (see Priorities).
 - CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port; in dev it is the browser-facing Vite port), `-h/--help`
@@ -43,9 +48,26 @@ Do these in order, without being asked:
 
 - `src/cli`: Bun CLI. `main.ts` starts `server.ts` (HTTP + `/ws`), opens the browser, handles shutdown. `handlers.ts` implements the methods.
 - `src/cli/rpc.ts`: shared request handling (known method, Zod params, handler, response), generic over a method table. `server.ts` uses it for the browser link; the controller-to-worker link will too.
-- `src/cli/state.ts`: instance id (`main`, or `dev-` + 10 hex of sha256(hostname:checkout realpath) with `--dev`) and the per-instance state folder `$XDG_STATE_HOME` (default `~/.local/state`)`/software-factory/<id>/`, mode 0700, made at start. Nothing is stored in it yet.
+- `src/cli/state.ts`: instance id (`main`, or `dev-` + 10 hex of sha256(hostname:checkout realpath) with `--dev`) and the per-instance state folder `$XDG_STATE_HOME` (default `~/.local/state`)`/software-factory/<id>/`, mode 0700, made at start. Holds `controller.db` and `worker.db`.
 - `src/web`: React app (Vite root). `connection.ts` is the single WebSocket client; UI calls `connection.request(...)`.
 - `src/shared/protocol.ts`: wire types imported by both sides, so a protocol change type-checks both ends.
+- `src/shared/worker-protocol.ts`: controller-worker wire types (methods, events, handshake).
+- `src/cli/line-socket.ts`: NDJSON framing over Unix sockets (1 MiB line cap).
+- `src/cli/db.ts` + `schema.ts`: SQLite (`controller.db`, `worker.db`). Migrations are append-only; never edit a shipped one.
+- `src/cli/nodes` (controller side):
+
+| File | Role |
+|---|---|
+| `registry.ts` | Worker list, `workers.*` handlers, target validation |
+| `link.ts` | Per-worker link state machine (connect, pair, reconnect) |
+| `worker-socket.ts` | Socket client, handshake, Zod checks of worker messages |
+| `ssh.ts`, `local.ts`, `transport.ts` | Transports `ssh` and `local` behind one interface |
+| `install.ts` | Installs Bun on a worker when missing |
+| `sync.ts`, `dev-watch.ts` | Copy code to a worker; watch `src` for dev sync |
+| `ssh-config.ts` | Read-only host suggestions from `~/.ssh/config` |
+
+- `src/cli/worker` (worker side): `serve.ts` daemon, `ensure.ts` start/health check, `pair.ts` pairing code UI, `controllers.ts` controllers/unpair, `auth.ts` HMAC + code hash, `handlers.ts` methods, `sweep.ts` old dev folders, `main.ts` subcommands.
+- Dev-only hook `SOFTWARE_FACTORY_DEV_FAKE_HOME=<abs dir>`: a worker with target `fake-installed` or `fake-managed` runs through the local transport with that HOME (dev child only, `registry.ts`). It exists so installed/managed flows can be tried on one machine without SSH.
 
 Modes:
 - Production: Bun serves `dist/web` (static files, SPA fallback for extensionless paths) and `/ws` on one port.
@@ -55,6 +77,11 @@ Add a method:
 1. `protocol.ts`: add it to `methods` as a `params` (use `z.strictObject`) and a `result` Zod schema. Types are derived; never write them by hand.
 2. `handlers.ts`: add the handler (the `Handlers` type forces one per method). The server already validates `params` against the schema before calling it.
 3. Web: `connection.request("name", params)`.
+
+Add a worker method:
+1. `worker-protocol.ts`: add it to `workerMethods` (`z.strictObject` params + result).
+2. `worker/handlers.ts`: add the handler.
+3. Web: `connection.worker(id).request("name", params)`.
 
 Add an event: add its data schema to `events` in `protocol.ts`, push it with `server.broadcast`, and handle it in `Connection.receive` in `connection.ts`.
 
@@ -76,3 +103,13 @@ Everything the browser sends is validated in `server.ts` `onMessage` (message sh
 - Static responses carry CSP, X-Frame-Options, nosniff, no-referrer, COOP/CORP same-origin, Permissions-Policy and `no-store`, all from `securityHeaders` in `src/cli/security.ts`.
 - Static file paths are resolved and must stay inside `webDir`.
 - WebSocket payloads are capped at 1 MiB.
+
+Controller-worker link:
+- Unix sockets only (0600, in 0700 dirs); no TCP, so no other local user can reach a worker (`Bun.listen({unix})` in `worker/serve.ts`).
+- Both sides prove a per-pair 256-bit secret by HMAC over fresh nonces, constant time; the secret is not sent after pairing. The controller stores it only after the worker's `ready` proof checks out.
+- Pairing is open only while `worker` shows a code: stored as a salted hash, 5 tries, 1 try/s, 15 min.
+- Databases are 0600 (with `-wal`/`-shm`) in 0700 dirs, `secure_delete` on.
+- No secret on any command line; adopt sends it over stdin.
+- `ssh` runs with `BatchMode=yes`, validated target after `--`, fixed remote commands, no `-F`, host key checking never weakened.
+- Bun is installed only from `https://bun.sh/install`, version pinned, as the SSH user, never with sudo.
+- The controller validates every worker message and result with Zod; `workers.call` params are checked at the controller and again at the worker.

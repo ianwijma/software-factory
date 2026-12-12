@@ -255,7 +255,7 @@ New invariants for CLAUDE.md:
 | Threat | Answer |
 |---|---|
 | Other local user on the worker host | Socket and db in 0700 dirs; plus pair secret |
-| Other local user on the controller host (forwarded loopback port) | Needs the pair secret (HMAC) |
+| Other local user on the controller host | Forwarded socket is a Unix socket in a 0700 dir (no TCP port); plus pair secret (HMAC) |
 | Another person's controller on a shared account | Pairing needs the code on the worker's screen (consent; same-account file access is out of scope) |
 | Stale or squatting worker listener | Worker proves the secret before the controller trusts it |
 | Code brute force | 40 bits, 5 tries per code, 1 try/s |
@@ -267,12 +267,12 @@ New invariants for CLAUDE.md:
 ## 12. Local worker (decision 19)
 
 - The controller always has one built-in worker, `kind: "local"`, id `local`, name = hostname, listed first. It cannot be removed.
-- Same code path as remote workers from the WS client on: `worker ensure --adopt` (secret on stdin), worker daemon on its Unix socket, loopback port to the socket, `hello/auth/ready`, `workers.call`. Only the transport differs:
+- Same code path as remote workers from the socket client on: `worker ensure --adopt` (secret on stdin), worker daemon on its Unix socket, `hello/auth/ready`, `workers.call`. Only the transport differs:
 
-| Transport | Runs remote commands with | Loopback port to the worker socket | Code |
+| Transport | Runs remote commands with | Socket the controller connects to | Code |
 |---|---|---|---|
-| `ssh` | `ssh -S <ctl> -- <target> <cmd>` | `ssh -O forward -L` | synced (section 6 / below) |
-| `local` | `sh -c <cmd>` locally, same fixed strings | in-process `Bun.listen` -> `Bun.connect({unix})` proxy | the controller's own checkout |
+| `ssh` | `ssh -S <ctl> -- <target> <cmd>` | local Unix socket from `ssh -O forward -L <local.sock>:<remote.sock>` | synced (section 6 / below) |
+| `local` | `sh -c <cmd>` locally, same fixed strings | the worker's own Unix socket, directly | the controller's own checkout |
 
 - No SSH, no probe, no install, no pairing code: the controller makes the secret and auto-pairs through `ensure --adopt` stdin (`how = 'ssh'` row; local exec is the same trust as SSH exec).
 - Worker instance id = the controller's instance id (files differ: `worker.db` vs `controller.db`).

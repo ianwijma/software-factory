@@ -2,12 +2,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../../package.json" with { type: "json" };
-import { startControlServer } from "./control.ts";
-import { createHandlers } from "./handlers.ts";
-import { WorkerRegistry } from "./nodes/registry.ts";
-import { openBrowser } from "./open-browser.ts";
-import { openControllerDb } from "./schema.ts";
-import { startServer } from "./server.ts";
 import { ensureStateDir, instanceId } from "./state.ts";
 
 // `software-factory worker ...` is the worker daemon's own CLI; it never starts the browser app.
@@ -130,6 +124,15 @@ async function runCli() {
     console.error("The web app is not built yet. Run `bun run build`, or start with --dev.");
     process.exit(1);
   }
+
+  // Loaded here, not at the top: a worker started from this same entry file (`bun --watch main.ts worker serve`)
+  // must not load, and so must not restart on edits to, the controller's own modules.
+  const { startControlServer } = await import("./control.ts");
+  const { createHandlers } = await import("./handlers.ts");
+  const { WorkerRegistry } = await import("./nodes/registry.ts");
+  const { openBrowser } = await import("./open-browser.ts");
+  const { openControllerDb } = await import("./schema.ts");
+  const { startServer } = await import("./server.ts");
 
   // Set once a browser tab has authenticated: the redirect file is no longer needed.
   let connected = false;

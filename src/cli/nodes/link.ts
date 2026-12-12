@@ -84,7 +84,14 @@ export class Link {
   /** Copies the checkout to the worker again (watcher). A changed dependency set restarts the worker; the link then reconnects. */
   async resync(): Promise<void> {
     const ctx = this.run;
-    if (this.options.kind !== "managed" || !ctx || !this.socket || this.stopped) return;
+    if (this.options.kind === "installed" || this.stopped) return;
+    if (!ctx || (!this.socket && this.waiters.size > 0)) {
+      // Waiting out a backoff (for example the worker did not start after a bad edit): the next attempt picks up the
+      // edit, so make it now. Mid-attempt nothing is needed: the attempt copies the edit or starts the worker on it.
+      this.retry();
+      return;
+    }
+    if (this.options.kind === "local") return; // `bun --watch` restarts the local worker itself
     try {
       if (await this.runSync(ctx, () => {})) await stopRemoteWorker(ctx.transport, ctx);
     } catch (error) {

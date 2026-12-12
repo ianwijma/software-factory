@@ -14,8 +14,12 @@ Usage: software-factory [options]
 
   --dev         Dev supervisor: Vite hot reload, and the CLI restarts on code changes
   --no-open     Do not open the browser, only print the link
-  --port <n>    Port to listen on (default: a free port)
+  --port <n>    Port to listen on (default: a free port; with --dev: a stable port
+                per checkout in 4000-4999, the next free one if taken)
   -h, --help    Show this help
+
+In an SSH session (SSH_CONNECTION set) no browser is opened; the command for an
+SSH tunnel to run on your own machine is printed under the link.
 `;
 
 const { values } = parseArgs({
@@ -34,7 +38,7 @@ if (values.help) {
   process.exit(0);
 }
 
-let port = 0;
+let port: number | undefined;
 if (values.port !== undefined) {
   port = /^\d{1,5}$/.test(values.port) ? Number(values.port) : -1;
   if (port > 65535 || port < 0) {
@@ -75,7 +79,7 @@ async function runCli() {
 
   const server = startServer({
     webDir: dev ? undefined : webDir,
-    port: dev?.port ?? port,
+    port: dev?.port ?? port ?? 0,
     token: dev?.token,
     info: { version: packageJson.version, pid: process.pid, cwd: process.cwd() },
     onClientCount(count) {
@@ -108,8 +112,12 @@ async function runCli() {
   console.log(`\n  ${url}\n`);
   console.log("This link holds a secret for this run. Press Ctrl+C to stop.");
 
+  const { remoteHint } = await import("./dev.ts");
+  const remote = remoteHint(server.port);
+  if (remote) console.log(remote);
+
   // The browser gets a private redirect file, never the URL: command lines are public to `ps`.
-  if (!values["no-open"]) {
+  if (!values["no-open"] && !remote) {
     opened = await openBrowser(url);
     if (!opened) {
       console.log("Could not open a browser. Open the link above yourself.");

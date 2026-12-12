@@ -30,7 +30,8 @@ Do these in order, without being asked:
 | `bun run typecheck` | `tsc --noEmit` |
 
 - There are no tests (see Priorities).
-- CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port), `-h/--help`
+- CLI flags (`src/cli/main.ts`): `--dev`, `--no-open` (print link only), `--port <n>` (integer 0-65535, default: free port; in dev it is the browser-facing Vite port), `-h/--help`
+- Remote use (decision 12): the app stays on 127.0.0.1. Inside an SSH session (`SSH_CONNECTION`) no browser is opened and the `ssh -N -L <port>:127.0.0.1:<port> user@host` command for the user's own machine is printed (`remoteHint` in `dev.ts`). Same port on both ends, because of the Host allowlist.
 
 ## Architecture
 
@@ -40,7 +41,7 @@ Do these in order, without being asked:
 
 Modes:
 - Production: Bun serves `dist/web` (static files, SPA fallback for extensionless paths) and `/ws` on one port.
-- Dev: `--dev` runs the supervisor in `dev.ts`. It owns the token, a fixed CLI port, Vite, the single browser tab and the link. Vite runs as a child on Node (`node` must be on PATH; under Bun, Vite's `/ws` proxy and HMR socket break); `vite.config.ts` proxies `/ws` to the CLI port (`SOFTWARE_FACTORY_CLI_PORT`). The CLI runs as a child `bun --watch main.ts --dev-child` (internal flag) and restarts on any code change. Each `ready` carries a per-start `instance` id; `connection.ts` reloads the page when it changes.
+- Dev: `--dev` runs the supervisor in `dev.ts`. It owns the token, a random CLI port, Vite on a stable port per checkout (hash of the repo path into 4000-4999, next free one if taken, or `--port`), the single browser tab and the link. Vite runs as a child on Node (`node` must be on PATH; under Bun, Vite's `/ws` proxy and HMR socket break); `vite.config.ts` proxies `/ws` to the CLI port (`SOFTWARE_FACTORY_CLI_PORT`). The CLI runs as a child `bun --watch main.ts --dev-child` (internal flag) and restarts on any code change. Each `ready` carries a per-start `instance` id; `connection.ts` reloads the page when it changes.
 
 Add a method:
 1. `protocol.ts`: add it to `methods` as a `params` (use `z.strictObject`) and a `result` Zod schema. Types are derived; never write them by hand.

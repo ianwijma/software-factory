@@ -1,3 +1,4 @@
+import { hostname, userInfo } from "node:os";
 import { resolve } from "node:path";
 import { openBrowser } from "./open-browser.ts";
 import { createToken } from "./security.ts";
@@ -12,8 +13,7 @@ const projectRoot = resolve(import.meta.dir, "../..");
  * connections, so neither Vite's /ws proxy nor its hot reload socket work
  * in-process.
  */
-export async function startViteDevServer(cliPort: number): Promise<{ origin: string; exited: Promise<number>; stop(): Promise<void> }> {
-  const port = freePort();
+export async function startViteDevServer(cliPort: number, port: number): Promise<{ origin: string; exited: Promise<number>; stop(): Promise<void> }> {
   const child = Bun.spawn(
     ["node", resolve(projectRoot, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort", "--clearScreen", "false"],
     {
@@ -58,10 +58,16 @@ export const DEV_ENV = {
  * Vite and the one browser tab. The CLI runs as a child under `bun --watch`, so
  * it restarts on a code change while the tab keeps its token and reconnects.
  */
-export async function runDevSupervisor(options: { port: number; open: boolean }): Promise<void> {
+export async function runDevSupervisor(options: { port?: number; open: boolean }): Promise<void> {
   const token = createToken();
-  const cliPort = options.port || freePort();
-  const vite = await startViteDevServer(cliPort);
+  const cliPort = freePort();
+  // The browser-facing port (Vite proxies /ws, so this is the only one to tunnel): explicit, or stable per checkout.
+  const vitePort = options.port ?? stablePort(projectRoot);
+  if (options.port !== undefined && !isPortFree(vitePort)) {
+    console.error(`Port ${vitePort} is already in use.`);
+    process.exit(1);
+  }
+  const vite = await startViteDevServer(cliPort, vitePort);
 
   const cli = Bun.spawn(
     [process.execPath, "--watch", "--no-clear-screen", resolve(projectRoot, "src/cli/main.ts"), "--dev-child"],
@@ -79,8 +85,12 @@ export async function runDevSupervisor(options: { port: number; open: boolean })
   console.log(`\n  ${url}\n`);
   console.log("This link holds a secret for this run. Edits to src/web hot reload; edits to src/cli restart the CLI. Press Ctrl+C to stop.");
 
-  const opened = options.open ? await openBrowser(url) : undefined;
-  if (options.open && !opened) console.log("Could not open a browser. Open the link above yourself.");
+  const remote = remoteHint(vitePort);
+  if (remote) console.log(remote);
+
+  const open = options.open && !remote;
+  const opened = open ? await openBrowser(url) : undefined;
+  if (open && !opened) console.log("Could not open a browser. Open the link above yourself.");
 
   let stopping = false;
   const shutdown = async (code: number) => {
@@ -94,6 +104,34 @@ export async function runDevSupervisor(options: { port: number; open: boolean })
   process.on("SIGTERM", () => void shutdown(0));
   void cli.exited.then(() => shutdown(1));
   void vite.exited.then(() => shutdown(1));
+}
+
+/**
+ * Inside an SSH session: the command to run on the user's own machine to reach
+ * this app. The Host allowlist is `127.0.0.1:<port>`, so both ends use the same port.
+ */
+export function remoteHint(port: number): string | undefined {
+  if (!process.env.SSH_CONNECTION) return undefined;
+  return `SSH session: no browser is opened. On your own machine run:\n\n  ssh -N -L ${port}:127.0.0.1:${port} ${userInfo().username}@${hostname()}\n\nThen open the link above there.`;
+}
+
+/** First free port at or above a hash of `root` in 4000-4999 (wrapping), so each checkout keeps its own port across restarts. */
+function stablePort(root: string): number {
+  const start = Number(BigInt(`0x${new Bun.CryptoHasher("sha256").update(root).digest("hex").slice(0, 8)}`) % 1000n);
+  for (let i = 0; i < 1000; i++) {
+    const port = 4000 + ((start + i) % 1000);
+    if (isPortFree(port)) return port;
+  }
+  throw new Error("No free port in 4000-4999.");
+}
+
+function isPortFree(port: number): boolean {
+  try {
+    Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() }).stop(true);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function freePort(): number {

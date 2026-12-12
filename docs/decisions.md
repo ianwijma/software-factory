@@ -8,5 +8,11 @@ Append only. Newest at the bottom.
 | 2 | 2026-12-12 | Browser app is React + Vite. | `src/web/`, `vite.config.ts` |
 | 3 | 2026-12-12 | CLI and browser talk over a WebSocket. | `src/shared/protocol.ts`, `src/cli/server.ts` |
 | 4 | 2026-12-12 | The CLI keeps running when the browser tab closes; Ctrl+C stops it. | `src/cli/main.ts` |
+| 7 | 2026-12-12 | Multi-machine from day one: one controller (serves the browser app) and many workers. The controller runs on the user's side; workers run on other machines (later with AI harnesses). | `docs/spec-nodes.md` |
+| 8 | 2026-12-12 | Controller reaches a worker through an SSH tunnel (works at home, over Tailscale and at SSH-only work). Other connection types may follow. | `docs/spec-nodes.md` |
+| 9 | 2026-12-12 | Pairing is still required on top of SSH: `software-factory pair` on the worker shows a code while it runs; in the browser app the user enters the machine's SSH details (or discovery finds it), then enters the code. | `docs/spec-nodes.md` |
+| 10 | 2026-12-12 | Parallel agent threads: one fully separate instance per git worktree (own controller, port, secret, and own code copy and worker process on each remote machine). | `docs/spec-nodes.md` |
+| 11 | 2026-12-12 | Dev code sync: the controller copies changed files to workers over SSH; the worker restarts itself. | `docs/spec-nodes.md` |
+| 12 | 2026-12-12 | Viewing the dev box's browser app from another machine: SSH tunnel; the app stays loopback-only. | `src/cli/dev.ts`, `src/cli/main.ts` |
 | 6 | 2026-12-12 | No tests by default; only end-to-end tests are allowed. The existing server and opener tests were deleted. | `CLAUDE.md` |
 | 5 | 2026-12-12 | Request validation: everything the browser sends is checked at runtime with Zod schemas in the shared protocol file; types are derived from the schemas. | `src/shared/protocol.ts`, `src/cli/server.ts` |

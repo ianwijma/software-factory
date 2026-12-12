@@ -6,6 +6,8 @@ const cliPort = process.env.SOFTWARE_FACTORY_CLI_PORT;
 
 export default defineConfig({
   root: "src/web",
+  // Repo-root `public/`: `favicon.svg` there is also the project icon T3 Code picks up.
+  publicDir: "../../public",
   plugins: [react()],
   server: cliPort
     ? {

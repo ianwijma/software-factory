@@ -20,5 +20,6 @@ Append only. Newest at the bottom.
 | 16 | 2026-12-12 | The controller starts a paired worker over SSH when needed; no service on the worker machine. | `docs/spec-nodes.md` |
 | 17 | 2026-12-12 | SSH login uses keys or the agent only; the tool never handles SSH passwords. | `docs/spec-nodes.md` |
 | 18 | 2026-12-12 | Tools missing on a worker (for example Bun) are installed by the tool itself, automatically. | `docs/spec-nodes.md` |
+| 19 | 2026-12-12 | Other machines are optional. The tool must work fully on one machine, with hot reload. Lead's choice of how: the controller always has a built-in local worker that uses the same code path as remote workers, without SSH or pairing. | `docs/spec-nodes.md` |
 | 6 | 2026-12-12 | No tests by default; only end-to-end tests are allowed. The existing server and opener tests were deleted. | `CLAUDE.md` |
 | 5 | 2026-12-12 | Request validation: everything the browser sends is checked at runtime with Zod schemas in the shared protocol file; types are derived from the schemas. | `src/shared/protocol.ts`, `src/cli/server.ts` |

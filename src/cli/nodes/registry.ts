@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import type { WorkerInfo, WorkerStatus } from "../../shared/protocol.ts";
 import { workerMethods, type WorkerMethodName } from "../../shared/worker-protocol.ts";
+import { watchCode } from "./dev-watch.ts";
 import { Link } from "./link.ts";
 import { LocalTransport } from "./local.ts";
 
@@ -46,10 +47,23 @@ export class WorkerRegistry {
   /** Starts a link for every stored worker, the local one first. */
   start() {
     for (const worker of this.list()) this.startLink(worker.id);
+    // Dev: a code change is copied to every connected managed worker (it restarts under `bun --watch`).
+    if (this.dev) this.unwatch = watchCode(projectRoot, () => void Promise.allSettled([...this.links.values()].map((link) => link.resync())));
+  }
+
+  private unwatch?: () => void;
+
+  /** Dev clean stop: stops every worker daemon (managed and local), then the links. Plain `stop()` leaves the daemons running. */
+  async stopWorkers() {
+    this.unwatch?.();
+    const links = [...this.links.values()];
+    this.links.clear();
+    await Promise.allSettled(links.map((link) => link.stopWorkerAndLink()));
   }
 
   /** Closes every link (sockets and ssh masters). Worker daemons keep running. */
   async stop() {
+    this.unwatch?.();
     const links = [...this.links.values()];
     this.links.clear();
     await Promise.allSettled(links.map((link) => link.stop()));
@@ -172,10 +186,12 @@ export class WorkerRegistry {
     return this.list().find((worker) => worker.id === id)!;
   }
 
-  remove(id: string): void {
+  async remove(id: string): Promise<void> {
     const row = this.db.query<Row, [string]>(`SELECT ${COLUMNS} FROM workers WHERE id = ?`).get(id);
     if (!row) throw new Error("This worker no longer exists.");
     if (row.kind === "local") throw new Error("The local worker cannot be removed.");
+    // Tell a connected, paired worker to forget us first; if it is (or goes) offline, the local delete still happens.
+    if (row.paired_at !== null) await this.links.get(id)?.call("pairing.forget", {}).catch(() => {});
     const link = this.links.get(id);
     this.links.delete(id);
     void link?.stop();

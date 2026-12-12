@@ -35,7 +35,7 @@ export async function isComplete(transport: Transport, dir: string): Promise<boo
 }
 
 /** Copies the code (rsync, else tar), installs production dependencies when they changed, writes `.complete`. */
-export async function syncCode(transport: Transport, options: SyncOptions): Promise<void> {
+export async function syncCode(transport: Transport, options: SyncOptions): Promise<{ depsInstalled: boolean }> {
   const { root, dir } = options;
   const fail = (what: string, text: string) => new Error(`${what} failed:\n${tail(text, 20)}`);
 
@@ -47,7 +47,8 @@ export async function syncCode(transport: Transport, options: SyncOptions): Prom
     const target = transport.rsyncDest(dir);
     const rsync = await runProcess(
       [
-        "rsync", "-az", "--delete",
+        // --inplace: rsync's default temp-file + rename gives a file a new inode, which `bun --watch` on the worker does not notice.
+        "rsync", "-az", "--delete", "--inplace",
         ...[...EXCLUDES, ...KEEP].flatMap((pattern) => ["--exclude", pattern]),
         ...target.args,
         `${root}/`, target.dest,
@@ -72,7 +73,8 @@ export async function syncCode(transport: Transport, options: SyncOptions): Prom
 
   const hash = await depsHash(root);
   const have = await transport.run(`cat ${shq(`${dir}/.deps-hash`)} 2>/dev/null`);
-  if (have.stdout.trim() !== hash) {
+  const depsInstalled = have.stdout.trim() !== hash;
+  if (depsInstalled) {
     options.onProgress("installing dependencies");
     const install = await transport.run(
       `cd ${shq(dir)} && ${shq(options.bun)} install --frozen-lockfile --production && printf %s ${shq(hash)} > .deps-hash`,
@@ -83,4 +85,5 @@ export async function syncCode(transport: Transport, options: SyncOptions): Prom
 
   const done = await transport.run(`touch ${shq(`${dir}/.complete`)}`);
   if (done.code !== 0) throw fail("Marking the copy complete", done.stderr);
+  return { depsInstalled };
 }

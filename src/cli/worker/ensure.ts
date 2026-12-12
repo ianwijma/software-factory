@@ -7,6 +7,7 @@ import { NewerDbError } from "../db.ts";
 import { openWorkerDb } from "../schema.ts";
 import { fetchHealth, type Health, runtimePaths } from "./paths.ts";
 import { stopWorker } from "./stop.ts";
+import { sweepStaleDevDirs } from "./sweep.ts";
 
 const mainPath = resolve(import.meta.dir, "../main.ts");
 const START_TIMEOUT_MS = 10_000;
@@ -35,6 +36,7 @@ function print(result: unknown): void {
 export async function runEnsure(options: { instance: string; dev: boolean; adopt: boolean }): Promise<void> {
   const { instance } = options;
   const paths = runtimePaths(instance);
+  await sweepStaleDevDirs(instance);
 
   // Opening the db first reports a newer db, and `--adopt` needs it before the daemon starts.
   try {
@@ -90,7 +92,7 @@ export async function ensureDaemon(instance: string, dev: boolean): Promise<Heal
 function startDetached(instance: string, dev: boolean, logPath: string): void {
   const log = openSync(logPath, "a", 0o600);
   try {
-    const args = [...(dev ? ["--watch"] : []), mainPath, "worker", "serve", "--instance", instance];
+    const args = [...(dev ? ["--watch"] : []), mainPath, "worker", "serve", "--instance", instance, ...(dev ? ["--dev"] : [])];
     spawn(process.execPath, args, { detached: true, stdio: ["ignore", log, log] }).unref();
   } finally {
     closeSync(log);

@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import packageJson from "../../../package.json" with { type: "json" };
 import type { WorkerStatus } from "../../shared/protocol.ts";
-import type { WorkerMethodName, WorkerMethods } from "../../shared/worker-protocol.ts";
+import { CLOSE_UNAUTHORIZED, type WorkerMethodName, type WorkerMethods } from "../../shared/worker-protocol.ts";
 import { bunMatches, installBun, probe } from "./install.ts";
 import { LocalTransport } from "./local.ts";
 import { SshTransport } from "./ssh.ts";
 import { isComplete, syncCode } from "./sync.ts";
-import type { Transport } from "./transport.ts";
-import { AuthRejected, type ControllerIdentity, ensureWorker, WorkerSocket } from "./worker-socket.ts";
+import { shq, type Transport } from "./transport.ts";
+import { AuthRejected, type ControllerIdentity, ensureWorker, stopRemoteWorker, WorkerSocket } from "./worker-socket.ts";
 
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
@@ -62,6 +62,11 @@ export class Link {
   private awaitingCode?: { socketPath: string; done(socket: WorkerSocket): void };
   private pairedSocket?: WorkerSocket;
   private pairing = false;
+  /** What a sync or a stop needs, set once the code folder is known; cleared when the connection ends. */
+  private run?: { transport: Transport; codeDir: string; bunPath?: string; instance: string; rsync: boolean };
+  private syncRun?: Promise<boolean>;
+  private syncAgain = false;
+  private workerStop?: Promise<void>;
 
   constructor(private options: LinkOptions) {}
 
@@ -72,6 +77,50 @@ export class Link {
   /** Skips the backoff wait (or the needs-pairing wait) and tries again now. */
   retry(): void {
     for (const wake of [...this.waiters]) wake();
+  }
+
+  /** Copies the checkout to the worker again (watcher). A changed dependency set restarts the worker; the link then reconnects. */
+  async resync(): Promise<void> {
+    const ctx = this.run;
+    if (this.options.kind !== "managed" || !ctx || !this.socket || this.stopped) return;
+    try {
+      if (await this.runSync(ctx, () => {})) await stopRemoteWorker(ctx.transport, ctx);
+    } catch (error) {
+      console.log(`worker sync failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    }
+  }
+
+  /** One sync at a time per worker; a request during a running sync queues exactly one more run. Resolves true when dependencies were installed. */
+  private runSync(ctx: NonNullable<Link["run"]>, onProgress: (detail: string) => void): Promise<boolean> {
+    if (this.syncRun) {
+      this.syncAgain = true;
+      return this.syncRun;
+    }
+    this.syncRun = (async () => {
+      let deps = false;
+      try {
+        do {
+          this.syncAgain = false;
+          const result = await syncCode(ctx.transport, { root: this.options.projectRoot, dir: ctx.codeDir, bun: ctx.bunPath!, remoteRsync: ctx.rsync, onProgress });
+          deps ||= result.depsInstalled;
+          if (this.options.kind === "managed") await ctx.transport.run(`touch ${shq(`${ctx.codeDir}/../last-used`)}`); // read by the stale-folder sweep
+        } while (this.syncAgain && !this.stopped);
+      } finally {
+        this.syncRun = undefined;
+      }
+      return deps;
+    })();
+    return this.syncRun;
+  }
+
+  /** Dev clean stop: stops the worker daemon over the transport, then the link (it must not start the worker again). */
+  async stopWorkerAndLink(): Promise<void> {
+    this.stopped = true;
+    const ctx = this.run;
+    // The loop ends as soon as the daemon's socket closes; it waits for this before closing the transport (which would kill the `worker stop` command).
+    if (ctx) this.workerStop = stopRemoteWorker(ctx.transport, ctx).catch((error) => console.log(`worker stop failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`));
+    await this.workerStop;
+    await this.stop();
   }
 
   async stop(): Promise<void> {
@@ -117,8 +166,10 @@ export class Link {
       } finally {
         this.socket?.close();
         this.socket = undefined;
+        await this.workerStop;
         await this.transport?.close();
         this.transport = undefined;
+        this.run = undefined;
       }
       if (this.stopped) break;
       const delay = backoffMs(this.failures);
@@ -155,17 +206,14 @@ export class Link {
         kind === "managed"
           ? `${found.home}/.cache/software-factory/dev/${instance}/code`
           : `${found.home}/.local/share/software-factory/${packageJson.version}`;
+      this.run = { transport, codeDir, bunPath, instance, rsync: found.has.has("rsync") };
       // An installed version is copied once; a dev copy is refreshed on every connect (rsync diffs).
       if (kind === "managed" || !(await isComplete(transport, codeDir))) {
-        await syncCode(transport, {
-          root: projectRoot,
-          dir: codeDir,
-          bun: bunPath!,
-          remoteRsync: found.has.has("rsync"),
-          onProgress: (detail) => status("connecting", detail),
-        });
+        await this.runSync(this.run, (detail) => status("connecting", detail));
       }
     }
+    this.run ??= { transport, codeDir, bunPath, instance, rsync: false };
+    if (this.stopped) return;
 
     let readopted = false;
     for (;;) {
@@ -209,7 +257,15 @@ export class Link {
       this.socket = socket;
       this.failures = 0;
       status("connected");
-      await Promise.race([socket.closed, transport.lost, this.stopSignal.promise]);
+      const ended = await Promise.race([socket.closed, transport.lost, this.stopSignal.promise]);
+      // The worker dropped us (4401: it unpaired us). A code-paired worker goes back to needs-pairing; local/managed re-adopt on reconnect.
+      if (ended === CLOSE_UNAUTHORIZED && !this.stopped) {
+        host.clearPairing();
+        if (!auto) {
+          this.socket = undefined;
+          continue;
+        }
+      }
       return;
     }
   }

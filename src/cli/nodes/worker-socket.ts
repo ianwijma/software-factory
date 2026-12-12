@@ -274,3 +274,10 @@ export async function ensureWorker(transport: Transport, options: EnsureOptions)
   }
   return parsed;
 }
+
+/** Runs `worker stop` for the instance on the worker machine (the daemon exits, its runtime files go). */
+export async function stopRemoteWorker(transport: Transport, options: Pick<EnsureOptions, "codeDir" | "bunPath" | "instance">): Promise<void> {
+  const bun = options.bunPath ? shq(options.bunPath) : `"$(command -v bun 2>/dev/null || echo "$HOME/.bun/bin/bun")"`;
+  const result = await transport.run(`exec ${bun} ${shq(`${options.codeDir}/src/cli/main.ts`)} worker stop --instance ${options.instance}`, { timeoutMs: 20_000 });
+  if (result.code !== 0) throw new Error(`worker stop failed:\n${tail(`${result.stderr}\n${result.stdout}`, 10)}`);
+}

@@ -21,9 +21,14 @@ import { fetchHealth, pidAlive, runtimePaths } from "./paths.ts";
 const AUTH_TIMEOUT_MS = 30_000;
 const PAIR_MIN_INTERVAL_MS = 1000;
 const MAX_UNAUTHED_SOCKETS = 16;
+const DEV_IDLE_EXIT_MS = 10 * 60_000;
 
 interface SocketData {
   authed: boolean;
+  controllerId?: string;
+  handlers?: ReturnType<typeof createWorkerHandlers>;
+  /** Set by `pairing.forget`: close with 4401 once the reply is sent. */
+  forgotten?: boolean;
   /** Counted in the unauthenticated limit until it authenticates or closes. */
   counted: boolean;
   closing: boolean;
@@ -35,12 +40,18 @@ interface SocketData {
 type Conn = Socket<SocketData>;
 
 /** The long-lived worker daemon (foreground). Resolves never; exits on SIGTERM/SIGINT. */
-export async function serveWorker(instance: string): Promise<void> {
+export async function serveWorker(instance: string, options: { dev?: boolean } = {}): Promise<void> {
   const paths = runtimePaths(instance);
   const db = openWorkerDb(instance);
   const startedAt = Date.now();
   const identity = db.query("SELECT worker_id, name FROM identity WHERE id = 1").get() as { worker_id: string; name: string };
-  const handlers = createWorkerHandlers({ instance, startedAt });
+  const authedConns = new Set<Conn>();
+  const stillPaired = (conn: Conn) => !!db.query("SELECT 1 FROM controllers WHERE controller_id = ?").get(conn.data.controllerId!);
+  // `unpair` runs in another process: drop live sockets of controllers whose row is gone (also checked on each request).
+  const sweep = setInterval(() => {
+    for (const conn of authedConns) if (!stillPaired(conn)) close(conn, CLOSE_UNAUTHORIZED);
+  }, 2000);
+  sweep.unref();
 
   // A leftover socket file is removed only when nothing answers on it.
   if (existsSync(paths.socket)) {
@@ -115,6 +126,9 @@ export async function serveWorker(instance: string): Promise<void> {
       }
       clearTimeout(data.authTimer);
       data.authed = true;
+      data.controllerId = message.controllerId;
+      data.handlers = createWorkerHandlers({ instance, startedAt, db, controllerId: message.controllerId, onForgotten: () => (data.forgotten = true) });
+      authedConns.add(conn);
       data.framer.maxBytes = MAX_LINE_BYTES;
       if (data.counted) {
         data.counted = false;
@@ -131,7 +145,9 @@ export async function serveWorker(instance: string): Promise<void> {
       return;
     }
     if (parsed.data.type !== "request") return;
-    send(conn, await handleRequest(workerMethods, handlers, parsed.data));
+    if (!stillPaired(conn)) return close(conn, CLOSE_UNAUTHORIZED);
+    send(conn, await handleRequest(workerMethods, data.handlers!, parsed.data));
+    if (data.forgotten) close(conn, CLOSE_UNAUTHORIZED);
   }
 
   // Only a Unix socket in a 0700 dir: no TCP port, so no other user can reach the worker.
@@ -175,6 +191,7 @@ export async function serveWorker(instance: string): Promise<void> {
       },
       close(conn) {
         clearTimeout(conn.data.authTimer);
+        authedConns.delete(conn);
         if (conn.data.counted) {
           conn.data.counted = false;
           unauthedCount--;
@@ -200,6 +217,18 @@ export async function serveWorker(instance: string): Promise<void> {
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
+
+  // A dev worker (started with --dev) whose controller crashed or never came back must not run forever.
+  if (options.dev) {
+    let idleSince = Date.now();
+    setInterval(() => {
+      if (authedConns.size > 0) idleSince = Date.now();
+      else if (Date.now() - idleSince >= DEV_IDLE_EXIT_MS) {
+        console.log("no controller for 10 minutes, exiting");
+        shutdown();
+      }
+    }, 15_000).unref();
+  }
 
   await new Promise<never>(() => {});
 }

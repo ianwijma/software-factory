@@ -97,6 +97,9 @@ export async function runDevSupervisor(options: { port?: number; open: boolean }
   const shutdown = async (code: number) => {
     if (stopping) return;
     stopping = true;
+    // SIGUSR2 tells the CLI child to stop its workers first (the links are its, not ours); SIGTERM if it takes too long.
+    cli.kill("SIGUSR2");
+    await Promise.race([cli.exited, Bun.sleep(30_000)]);
     cli.kill("SIGTERM");
     await Promise.allSettled([opened?.cleanup(), vite.stop(), cli.exited]);
     // The local worker daemon (bun --watch) outlives the restarting CLI child; a clean exit stops it.

@@ -230,10 +230,10 @@ export class WorkerSocket {
 }
 
 const ensureOutput = z.union([
-  z.object({ socket: z.string(), version: z.string(), workerId: z.string(), instance: z.string(), pid: z.number() }),
+  z.object({ socket: z.string(), version: z.string(), workerId: z.string(), instance: z.string(), pid: z.number(), started: z.boolean().optional() }),
   z.object({ error: z.string(), log: z.string().optional() }),
 ]);
-export type EnsureResult = { socket: string; version: string; workerId: string; instance: string; pid: number };
+export type EnsureResult = { socket: string; version: string; workerId: string; instance: string; pid: number; started?: boolean };
 
 export interface EnsureOptions {
   /** Folder of the worker's code (it holds src/cli/main.ts). */

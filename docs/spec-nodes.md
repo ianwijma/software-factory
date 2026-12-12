@@ -15,7 +15,7 @@ AI harnesses on workers come later. Linux and macOS only. Open items: see "Open 
 | `software-factory worker stop [--instance <id>]` | worker | Stops the daemon, removes runtime files. |
 | `software-factory controllers` / `unpair <id\|--all>` | worker, by the user | List / remove paired controllers. |
 
-Long-lived on a worker: exactly one `worker serve` per instance id. It keeps running when the controller disconnects (later: harnesses keep running).
+Long-lived on a worker: exactly one `worker serve` per instance id. It keeps running when a controller disconnects (later: harnesses keep running). The one exception is the built-in local worker: Ctrl+C / SIGTERM on `software-factory` stops it too (decision 28), unless the user started it separately with `software-factory worker`.
 
 | | Installed worker | Dev worker |
 |---|---|---|

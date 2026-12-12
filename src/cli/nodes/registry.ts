@@ -61,12 +61,14 @@ export class WorkerRegistry {
     await Promise.allSettled(links.map((link) => link.stopWorkerAndLink()));
   }
 
-  /** Closes every link (sockets and ssh masters). Worker daemons keep running. */
+  /** Closes every link (sockets and ssh masters). Remote worker daemons keep running; the local one is stopped if this controller started it. */
   async stop() {
     this.unwatch?.();
-    const links = [...this.links.values()];
+    const links = [...this.links.entries()];
     this.links.clear();
-    await Promise.allSettled(links.map((link) => link.stop()));
+    // Dev: the CLI child also stops on every `bun --watch` restart, which must not stop the local worker (the supervisor does that on Ctrl+C).
+    const stopLocal = !this.dev;
+    await Promise.allSettled(links.map(([id, link]) => (id === "local" && stopLocal ? link.stopOwnWorkerAndLink() : link.stop())));
   }
 
   /**

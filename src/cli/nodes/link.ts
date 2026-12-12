@@ -67,6 +67,8 @@ export class Link {
   private syncRun?: Promise<boolean>;
   private syncAgain = false;
   private workerStop?: Promise<void>;
+  /** True once one of our `ensure` calls started the daemon (not when it was already running, e.g. started by the user). */
+  private startedWorker = false;
 
   constructor(private options: LinkOptions) {}
 
@@ -121,6 +123,12 @@ export class Link {
     if (ctx) this.workerStop = stopRemoteWorker(ctx.transport, ctx).catch((error) => console.log(`worker stop failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`));
     await this.workerStop;
     await this.stop();
+  }
+
+  /** Final stop of the local worker: stops the daemon only if this controller started it, then the link. */
+  async stopOwnWorkerAndLink(): Promise<void> {
+    if (this.startedWorker) await this.stopWorkerAndLink();
+    else await this.stop();
   }
 
   async stop(): Promise<void> {
@@ -227,6 +235,7 @@ export class Link {
 
       status("connecting", "starting the worker");
       const ensured = await ensureWorker(transport, { codeDir, bunPath, instance, dev: kind === "managed" || (kind === "local" && this.options.dev), adopt });
+      if (ensured.started) this.startedWorker = true;
       if (adopt) host.savePairing(ensured.workerId, adopt.secret);
 
       status("connecting", "opening the tunnel");

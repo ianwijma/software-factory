@@ -133,7 +133,7 @@ async function runCli() {
   async function shutdown() {
     await opened?.cleanup();
     await server.stop();
-    await registry.stop(); // closes sockets and ssh masters; worker daemons keep running
+    await registry.stop(); // closes sockets and ssh masters; stops the local worker (normal mode); remote daemons keep running
     process.exit(0);
   }
   process.on("SIGINT", shutdown);

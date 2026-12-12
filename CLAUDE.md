@@ -34,7 +34,7 @@ Do these in order, without being asked:
 | `bun run build` | `vite build` into `dist/web` (required before `start`) |
 | `bun run start` | Run the CLI against `dist/web` |
 | `bun run typecheck` | `tsc --noEmit` |
-| `software-factory` | Controller + browser app. Always also starts and links a built-in local worker |
+| `software-factory` | Controller + browser app. Always also starts and links a built-in local worker; Ctrl+C / SIGTERM stops that worker too (not one the user started with `worker`) |
 | `software-factory worker [--new-code]` | User-facing, on a worker machine. Starts the daemon detached; while unpaired shows a pairing code and waits. `--new-code` pairs another controller |
 | `software-factory controllers` | Lists the controllers paired with this worker |
 | `software-factory unpair <id\|--all>` | Removes paired controllers |

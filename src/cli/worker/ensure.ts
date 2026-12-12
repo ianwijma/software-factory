@@ -66,17 +66,18 @@ export async function runEnsure(options: { instance: string; dev: boolean; adopt
     process.exit(1);
   }
   const health = started;
-  print({ socket: paths.socket, version: health.version, workerId: health.workerId, instance: health.instance, pid: health.pid });
+  print({ socket: paths.socket, version: health.version, workerId: health.workerId, instance: health.instance, pid: health.pid, started: health.started });
 }
 
 /** Makes sure the daemon of `instance` runs and answers (starting it detached, or replacing an older version). */
-export async function ensureDaemon(instance: string, dev: boolean): Promise<Health | { error: string; log: string }> {
+export async function ensureDaemon(instance: string, dev: boolean): Promise<(Health & { started: boolean }) | { error: string; log: string }> {
   const paths = runtimePaths(instance);
   let health = await fetchHealth(paths.socket);
   if (health && health.version !== packageJson.version) {
     await stopWorker(instance);
     health = undefined;
   }
+  const started = !health; // false: it was already running (for example started by the user with `worker`)
   if (!health) {
     startDetached(instance, dev, paths.log);
     const deadline = Date.now() + START_TIMEOUT_MS;
@@ -86,7 +87,7 @@ export async function ensureDaemon(instance: string, dev: boolean): Promise<Heal
     }
     if (!health) return { error: "start failed", log: paths.log };
   }
-  return health;
+  return { ...health, started };
 }
 
 function startDetached(instance: string, dev: boolean, logPath: string): void {

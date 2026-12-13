@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App navigation wireframes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 14px/1.3 Arial, Helvetica, sans-serif; color: #000; background: #fff; padding: 16px; width: 1456px; }
+  h1 { font-size: 28px; margin-bottom: 8px; }
+  h2 { font-size: 28px; margin: 8px 0 10px; }
+  .note { font-size: 22px; color: #222; margin-bottom: 8px; }
+  .sec { margin-bottom: 24px; }
+  .g2 { display: grid; grid-template-columns: 700px 700px; gap: 24px; align-items: start; }
+  .frame { border: 1px solid #000; background: #fff; }
+  .frame.wide { width: 1424px; margin-bottom: 24px; }
+  .dh { padding: 8px 12px; border-bottom: 1px solid #000; font-size: 28px; }
+  .dh .cap { font-size: 26px; color: #222; margin-top: 3px; line-height: 1.25; }
+  .fb { padding: 8px; }
+  .legend { font-size: 26px; margin: 2px 4px 0; color: #222; }
+
+  /* app shell (logical px, scaled up by wrappers) */
+  .app { flex: 1; min-height: 0; display: flex; border: 1px solid #000; background: #fff; position: relative; font-size: 14px; }
+  .ribbon { width: 48px; flex: none; border-right: 1px solid #000; display: flex; flex-direction: column; align-items: stretch; padding: 8px 0; background: #eee; }
+  .logo { margin: 0 auto 8px; width: 36px; height: 36px; border: 1px solid #000; background: #fff; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .ribbon hr { border: 0; border-top: 1px solid #000; margin: 4px 8px 8px; }
+  .ri { position: relative; margin: 2px 6px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 1px solid transparent; }
+  .spacer { flex: 1; }
+  .ri.on { background: #bbb; }
+  .ri.hov { background: #ddd; }
+  .tip { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); border: 1px solid #000; background: #fff; padding: 3px 8px; font-size: 14px; white-space: nowrap; z-index: 5; }
+  .tip::before { content: ""; position: absolute; left: -7px; top: 50%; margin-top: -6px; border: 6px solid transparent; border-right: 7px solid #000; border-left: 0; }
+  .tip::after { content: ""; position: absolute; left: -5px; top: 50%; margin-top: -5px; border: 5px solid transparent; border-right: 6px solid #fff; border-left: 0; }
+
+  .menu { width: 190px; flex: none; border-right: 1px solid #000; display: flex; flex-direction: column; background: #f6f6f6; }
+  .menu.col-c { width: 48px; }
+  .mh { height: 44px; flex: none; border-bottom: 1px solid #000; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 12px; font-weight: bold; }
+  .menu.col-c .mh { padding: 0; justify-content: center; }
+  .mi { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #ccc; white-space: nowrap; }
+  .menu.col-c .mi { justify-content: center; padding: 8px 0; }
+  .mi.on { background: #ddd; }
+  .tg { width: 26px; height: 26px; border: 1px solid #000; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; flex: none; }
+
+  .content { flex: 1; min-width: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; }
+  .blk { border: 1px solid #777; background: #e4e4e4; display: flex; align-items: center; justify-content: center; color: #222; font-size: 14px; }
+  .row { display: flex; gap: 8px; }
+  .row .blk { flex: 1; }
+  .fill { flex: 1; }
+  .ccol { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  /* content bar: same height as the menu header (44) so the bottom lines join */
+  .cbar { height: 44px; flex: none; border-bottom: 1px solid #000; display: flex; padding: 0 8px; background: #fff; position: relative; z-index: 3; }
+  .cbi { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0 auto; }
+  .ct { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .ca { display: flex; align-items: center; gap: 6px; flex: none; }
+  .cb { display: inline-flex; align-items: center; height: 26px; border: 1px solid #000; background: #fff; padding: 0 6px; font-size: 14px; line-height: 1; white-space: nowrap; }
+  .cb.more::after { content: ""; display: block; margin-left: 5px; border: 4px solid transparent; border-top: 5px solid #000; border-bottom: 0; }
+  .cbar.wideb .cb:not(.more) { min-width: 190px; justify-content: center; }
+  .mwrap { position: relative; display: flex; }
+  .dd { position: absolute; right: 0; top: calc(100% + 4px); border: 1px solid #000; background: #fff; z-index: 6; min-width: 90px; font-size: 14px; }
+  .dd div { padding: 5px 10px; border-bottom: 1px solid #ccc; white-space: nowrap; }
+  .dd div:last-child { border-bottom: 0; }
+  .ic { width: 18px; height: 18px; flex: none; }
+  svg.gear { width: 20px; height: 20px; flex: none; }
+
+  /* device frames */
+  .dev { display: flex; }
+  .dev .app { height: 100%; min-width: 0; overflow: hidden; }
+  .dev .ccol { overflow: hidden; }
+  .dev .app, .dev .ribbon, .dev .menu, .dev .mh, .dev .blk, .dev .ribbon hr { border-width: calc(1.3px / var(--k)); }
+  .dev .mi { border: 0; }
+  .dev .blk { font-size: calc(24px / var(--k)); }
+  .dev .row { flex: 5; } .dev .blk.big { flex: 10; }
+  .dev .mh { height: calc(44px / var(--k)); }
+  .dev .cbar { height: calc(44px / var(--k)); padding: 0 calc(10px / var(--k)); border-bottom-width: calc(1.3px / var(--k)); }
+  .dev .cbi { gap: calc(10px / var(--k)); }
+  .dev .ct, .dev .cb, .dev .dd { font-size: calc(24px / var(--k)); }
+  .dev .cb { height: calc(32px / var(--k)); padding: 0 calc(10px / var(--k)); border-width: calc(1.3px / var(--k)); }
+  .dev .cb.more::after { margin-left: calc(8px / var(--k)); border-width: calc(6px / var(--k)); border-top-width: calc(8px / var(--k)); border-bottom-width: 0; }
+  .dev .ca { gap: calc(8px / var(--k)); }
+  .nolbl .dev .ct, .nolbl .dev .cb { font-size: 0; }
+  .mini .ribbon, .mini .menu, .mini .logo, .mini .tg { font-size: 0; }
+  .nolbl .dev .blk { font-size: 0; }
+  .inset { outline: 2px solid #000; overflow: hidden; background: #fff; position: absolute; }
+  .icap { position: absolute; font-size: 26px; white-space: nowrap; }
+
+  /* phone flow */
+  .prow { display: flex; justify-content: flex-start; align-items: flex-start; padding: 8px; }
+  .rh { font-size: 26px; font-weight: bold; padding: 10px 12px 0; }
+  .pn { font-size: 26px; padding: 6px 12px; }
+  .pcol { width: 390px; flex: none; }
+  .plbl { font-size: 26px; margin-top: 8px; text-align: center; white-space: nowrap; }
+  .phone { width: 390px; height: 844px; border: 1px solid #000; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; font-size: 24px; }
+  .ph .app { flex: 1; border: 0; font-size: 24px; }
+  .ph .ribbon { width: 72px; }
+  .ph .logo { width: 56px; height: 46px; font-size: 22px; margin: 10px auto 10px; }
+  .ph .ri { padding: 10px 0; margin: 2px 8px; }
+  .ph .ic { width: 30px; height: 30px; }
+  .ph svg.gear { width: 32px; height: 32px; }
+  .ph .menu { width: auto; flex: 1; border-right: 0; }
+  .ph .mh { height: 64px; font-size: 24px; }
+  .ph .mi { padding: 16px; font-size: 24px; gap: 14px; }
+  .ph .mi em { margin-left: auto; font-style: normal; font-size: 28px; }
+  .ph .tb { height: 64px; border-bottom: 1px solid #000; display: flex; align-items: center; gap: 14px; padding: 0 12px; font-size: 24px; flex: none; }
+  .ph .tb b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ph .tg { width: 44px; height: 44px; font-size: 28px; }
+  .ph .tg.on { background: #ddd; }
+  .ph .pc { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  .ph .blk { font-size: 22px; }
+  .gap { width: 116px; flex: none; margin-top: 280px; text-align: center; font-size: 24px; line-height: 1.2; }
+  .gl { margin: 4px 0; white-space: nowrap; }
+  .arr { height: 2px; background: #000; position: relative; margin: 10px 4px; }
+  .arr::after { content: ""; position: absolute; right: -2px; top: -6px; border: 7px solid transparent; border-left: 13px solid #000; border-right: 0; }
+  .arr.l { transform: scaleX(-1); }
+  .pdd { position: absolute; top: 62px; right: 8px; width: 230px; border: 1px solid #000; background: #fff; z-index: 4; font-size: 24px; }
+  .pdd div { padding: 12px 16px; border-bottom: 1px solid #ccc; }
+  .pdd div:last-child { border-bottom: 0; }
+  .pscrim { position: absolute; left: 0; right: 0; bottom: 0; top: 0; background: rgba(0, 0, 0, .25); z-index: 2; }
+
+  .rrow { display: flex; gap: 12px; padding: 8px 12px; border-top: 1px solid #000; font-size: 24px; }
+  .rrow .c1 { width: 56px; flex: none; font-weight: bold; }
+  .rrow .c2 { width: 380px; flex: none; }
+  .rrow .c3 { width: 250px; flex: none; font-weight: bold; }
+  .rrow .c4 { flex: 1; }
+</style>
+</head>
+<body>
+<div class="sec" id="top"><h1>App navigation wireframes</h1>
+<ol class="note" style="padding-left:34px">
+<li>Ribbon on the left: icons only, the area name shows as a tooltip on hover.</li>
+<li>Area menu next to it: collapses to icons with a button next to the area name.</li>
+<li>Content bar on every page: page name left, page actions right, extra actions behind "More".</li>
+<li>Tablet upright (under about 1024px): menu starts collapsed and can be expanded.</li>
+<li>Very wide screens: the shell fills the screen, pages decide their own content width. Phone: menu screen, then content screen.</li>
+</ol>
+<p class="note">Logo is a placeholder box. Areas other than Workers and Settings are neutral placeholders.</p></div>
+
+<div class="sec" id="hd-states"><h2>States</h2></div>
+<div class="sec" id="states-1"><div class="g2" id="s1"></div></div>
+<div class="sec" id="states-2"><div class="g2" id="s2"></div></div>
+<div class="sec" id="hd-devices"><h2>Devices</h2><p class="note">Frames are not to the same scale. Each device frame has a magnified inset of its ribbon + menu (dashed box), because the real text is too small at frame scale. Ribbon is 48px and menu 190px (48px collapsed) on every screen.</p></div>
+<div class="sec" id="responsive-overview"></div>
+<div class="sec" id="devices-desktop"></div>
+<div class="sec" id="devices-1080p"></div>
+<div class="sec" id="devices-tablet-landscape"></div>
+<div class="sec" id="devices-tablet-portrait"></div>
+<div class="sec" id="hd-phone"><h2>Phone navigation flow</h2></div>
+<div class="sec" id="phone"></div>
+<div class="sec" id="hd-cbar"><h2>Content bar</h2><p class="note">The content bar sits at the top of the content column. Desktop and tablet: page title left, page actions right. Phone: back and title left, one menu button right.</p></div>
+<div class="sec" id="content-bar-desktop"></div>
+<div class="sec" id="content-bar-tablet"></div>
+<div class="sec" id="content-bar-phone"><div class="g2" id="cp"></div></div>
+
+<script>
+const SH = {
+  sq: '<rect x="3" y="3" width="14" height="14"/>',
+  ci: '<circle cx="10" cy="10" r="7"/>',
+  dm: '<path d="M10 2 18 10 10 18 2 10Z"/>',
+  tr: '<path d="M10 3 18 17H2Z"/>',
+  rr: '<rect x="2.5" y="3.5" width="15" height="13" rx="5"/>',
+  dot: '<circle cx="10" cy="10" r="3.5" fill="#000"/>',
+  bx: '<rect x="3" y="3" width="14" height="14" stroke-dasharray="3 2"/>',
+  bar: '<rect x="1.5" y="6" width="17" height="8"/>',
+};
+const ic = k => `<svg class="ic" viewBox="0 0 20 20" fill="none" stroke="#000" stroke-width="1.7">${SH[k]}</svg>`;
+const gear = `<svg class="gear" viewBox="0 0 20 20" fill="none" stroke="#000" stroke-width="1.5"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></svg>`;
+
+// Ribbon areas use sq/ci/dm/tr; menu items use rr/dot/bx/bar (different shapes on purpose).
+const blocks = {
+  0: () => `<div class="blk" style="height:34px">content</div><div class="blk" style="height:34px">content</div><div class="blk" style="height:34px">content</div><div class="blk fill">content</div>`,
+  1: () => `<div class="row" style="height:90px"><div class="blk">content</div><div class="blk">content</div></div><div class="blk fill">content</div>`,
+  2: () => `<div class="blk fill">content</div><div class="row" style="height:60px"><div class="blk">content</div><div class="blk">content</div></div>`,
+  3: () => `<div class="blk fill">content</div>`,
+};
+const AREAS = [
+  { name: 'Workers', icon: 'sq', items: [['Worker list', 'rr'], ['Add worker', 'dot'], ['Pairing', 'bx']], content: blocks[0] },
+  { name: 'Area 2', icon: 'ci', items: [['Item A', 'rr'], ['Item B', 'dot'], ['Item C', 'bx'], ['Item D', 'bar']], content: blocks[1] },
+  { name: 'Area 3', icon: 'dm', items: [['Item A', 'bar'], ['Item B', 'bx']], content: blocks[2] },
+  { name: 'Area 4', icon: 'tr', items: [['Item A', 'rr'], ['Item B', 'bar'], ['Item C', 'dot']], content: blocks[3] },
+];
+const SETTINGS = { name: 'Settings',
+  items: [['General', 'rr'], ['Security', 'dot'], ['Advanced', 'bx'], ['About', 'bar']],
+  content: blocks[0] };
+
+// o: area (0-3 or 's'), collapsed, hover, phone, navOnly, noSel, devContent, W (logical window width), bar {actions, visible, open, wide, title}
+function app(o) {
+  const cur = o.area === 's' ? SETTINGS : AREAS[o.area];
+  const col = o.collapsed && !o.phone;
+  const tgl = t => `<span class="tg">${t}</span>`;
+  const item = (i, a) => {
+    const on = o.area === i, hov = o.hover === i;
+    return `<div class="ri${on ? ' on' : ''}${hov ? ' hov' : ''}">${ic(a.icon)}${hov ? `<span class="tip">${a.name}</span>` : ''}</div>`;
+  };
+  const gearOn = o.area === 's', gearHov = o.hover === 's';
+  const ribbon = `<div class="ribbon"><div class="logo">logo</div><hr>
+    ${AREAS.map((a, i) => item(i, a)).join('')}<div class="spacer"></div>
+    <div class="ri${gearOn ? ' on' : ''}${gearHov ? ' hov' : ''}">${gear}${gearHov ? '<span class="tip">Settings</span>' : ''}</div></div>`;
+  const nm = `<span>${cur.name}</span>`;
+  const items = cur.items.map((it, i) => `<div class="mi${i === 0 && !o.noSel ? ' on' : ''}">${ic(it[1])}${col ? '' : `<span>${it[0]}</span>`}</div>`).join('');
+  const head = o.phone ? nm : (col ? tgl('&raquo;') : `${nm}${tgl('&laquo;')}`);
+  const menu = `<div class="menu${col ? ' col-c' : ''}"><div class="mh">${head}</div>${items}<div class="fill"></div></div>`;
+  // content bar: page title (selected menu item) left, page actions right (supplied by the content).
+  // Default example everywhere: Action 1 + Action 2; whatever does not fit goes behind "More".
+  const bar = o.bar || {};
+  const acts = bar.actions || ['Action 1', 'Action 2'];
+  const title = bar.title || cur.items[0][0];
+  let vis;
+  if (bar.visible !== undefined) vis = bar.visible;
+  else if (o.W) {
+    const mwid = col ? 48 : 190;
+    const inner = o.W - 48 - mwid - 1 - 16 - 6.6 * title.length - 8;
+    const bw = a => 6.3 * a.length + 14;
+    vis = 0;
+    for (let n = acts.length; n >= 0; n--) {
+      const need = (n ? acts.slice(0, n).reduce((s, a) => s + bw(a), 0) + (n - 1) * 6 : 0) + (n < acts.length ? (n ? 6 : 0) + 56 : 0);
+      if (need <= inner) { vis = n; break; }
+    }
+  } else vis = acts.length;
+  const rest = acts.slice(vis);
+  const btns = acts.slice(0, vis).map(a => `<span class="cb">${a}</span>`).join('');
+  const more = rest.length ? `<span class="mwrap"><span class="cb more">More</span>${bar.open ? `<div class="dd">${rest.map(a => `<div>${a}</div>`).join('')}</div>` : ''}</span>` : '';
+  const cbi = `<div class="cbi"><span class="ct">${title}</span><span class="ca">${btns}${more}</span></div>`;
+  const cbar = `<div class="cbar${bar.wide ? ' wideb' : ''}">${cbi}</div>`;
+  const body = o.phone || o.navOnly ? '' : `<div class="ccol">${cbar}<div class="content">${o.devContent || cur.content()}</div></div>`;
+  return `<div class="app">${ribbon}${menu}${body}</div>`;
+}
+
+const frame = (id, title, cap, body, cls = '') => `<section class="frame ${cls}"><div class="dh"><b>${id}</b> ${title}<div class="cap">${cap}</div></div><div class="fb">${body}</div></section>`;
+const scaled = (html, w, h, s, cls = '') => `<div style="width:${w * s}px;height:${h * s}px;overflow:hidden"><div class="${cls}" style="width:${w}px;height:${h}px;transform:scale(${s});transform-origin:0 0;display:flex">${html}</div></div>`;
+const S = 1.65;
+const sapp = (o, W = 412, H = 300) => scaled(app({ ...o, W }), W, H, S);
+const base = { area: 0 };
+
+const ST = [
+  frame('S1', 'Area selected, menu expanded', 'Ribbon, area menu, content bar, content.', sapp(base)),
+  frame('S2', 'Menu collapsed to icons', 'The content gets more room.', sapp({ ...base, collapsed: true })),
+  frame('S3', 'Different area selected', 'Other menu and content, same pattern.', sapp({ ...base, area: 1 })),
+  frame('S4', 'Settings, menu expanded', 'Gear selected; the menu lists sections.', sapp({ ...base, area: 's' })),
+  frame('S5', 'Settings, menu collapsed', 'Same as S4 with icons only.', sapp({ ...base, area: 's', collapsed: true })),
+  frame('S6', 'Hover on a ribbon icon', 'Tooltip shows the area name (4th icon).', sapp({ ...base, hover: 3 })),
+  frame('S7', 'Narrow window (~700px)', 'Drawn narrower; menu starts collapsed.', `<div style="display:flex;justify-content:center">${sapp({ ...base, collapsed: true }, 300, 300)}</div>`),
+];
+document.getElementById('s1').innerHTML = ST.slice(0, 4).join('');
+document.getElementById('s2').innerHTML = ST.slice(4).join('');
+
+/* ---------- devices ---------- */
+const devContent = wide => wide
+  ? '<div class="blk big">content: the page decides its own width</div>'
+  : '<div class="row"><div class="blk">content</div><div class="blk">content</div><div class="blk">content</div></div><div class="blk big">content</div>';
+const IS = 1.8, IH = 270;
+const insetBox = (o, x, y) => {
+  const navW = 48 + (o.collapsed ? 48 : 190);
+  return { w: navW * IS, h: IH * IS, navW,
+    html: `<div class="inset" style="left:${x}px;top:${y}px;width:${navW * IS}px;height:${IH * IS}px"><div style="width:${navW}px;height:${IH}px;transform:scale(${IS});transform-origin:0 0;display:flex">${app({ ...o, navOnly: true })}</div></div>` };
+};
+const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+
+function devFrame(id, title, w, h, k, o, wide, note = 'Frames differ in scale.') {
+  const menuW = o.collapsed ? 48 : 190, navW = 48 + menuW;
+  const devW = w * k, devH = h * k, insX = devW + 80;
+  const ins = insetBox(o, insX, 0);
+  const H = Math.max(devH, ins.h) + 40, W = insX + Math.max(ins.w, 330);
+  const cap = `${w}x${h} px, shown at ${Math.round(k * 100)}%. ${note}`;
+  const bar = { actions: ['Action 1', 'Action 2'], ...(o.bar || {}) };
+  const dev = `<div class="mini" style="position:absolute;left:0;top:0;width:${devW}px;height:${devH}px;overflow:hidden"><div class="dev" style="--k:${k};width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0">${app({ ...o, bar, devContent: devContent(wide) })}</div></div>`;
+  const rect = `<div style="position:absolute;left:0;top:0;width:${navW * k}px;height:${devH}px;border:2px dashed #000"></div>`;
+  const svg = `<svg style="position:absolute;left:0;top:0" width="${W}" height="${H}">${line(navW * k, 0, insX, 0)}${line(navW * k, devH, insX, ins.h)}</svg>`;
+  const icap = `<div class="icap" style="left:${insX}px;top:${ins.h + 6}px">Zoom x1.8: ribbon + menu</div>`;
+  return frame(id, title, cap, `<div style="position:relative;width:${W}px;height:${H}px">${dev}${rect}${svg}${ins.html}${icap}</div>`, 'wide');
+}
+document.getElementById('devices-desktop').innerHTML =
+  devFrame('D1', '4K desktop', 3840, 2160, 0.23, base, true, 'Bar and content fill the width.');
+document.getElementById('devices-1080p').innerHTML =
+  devFrame('D2a', '1080p desktop, menu expanded', 1920, 1080, 0.46, base) +
+  devFrame('D2b', '1080p desktop, menu collapsed', 1920, 1080, 0.46, { ...base, collapsed: true }) +
+  devFrame('D2c', '1080p desktop, Settings selected', 1920, 1080, 0.46, { ...base, area: 's' });
+document.getElementById('devices-tablet-landscape').innerHTML =
+  devFrame('D3a', 'Tablet landscape, menu expanded', 1024, 768, 0.7, base) +
+  devFrame('D3b', 'Tablet landscape, menu collapsed', 1024, 768, 0.7, { ...base, collapsed: true }) +
+  devFrame('D3c', 'Tablet landscape, Settings selected', 1024, 768, 0.7, { ...base, area: 's' });
+document.getElementById('devices-tablet-portrait').innerHTML =
+  devFrame('D4a', 'Tablet portrait, menu expanded', 768, 1024, 0.6, { ...base, bar: { visible: 0 } }, false, 'Both actions sit behind More.') +
+  devFrame('D4b', 'Tablet portrait, menu collapsed at start', 768, 1024, 0.6, { ...base, collapsed: true }) +
+  devFrame('D4c', 'Tablet portrait, Settings selected', 768, 1024, 0.6, { ...base, area: 's', collapsed: true });
+
+/* ---------- R1 responsive overview ---------- */
+(function () {
+  const k = 0.155, G = 14;
+  const ws = [3840, 1920, 1024, 768, 390, 390], hs = [2160, 1080, 768, 1024, 844, 844], labs = ['1', '2', '3', '4', '5a', '5b'];
+  let x = 0; const xs = ws.map(w => { const r = x; x += w * k + G; return r; });
+  const bt = 2160 * k, IY = 430;
+  const box = (i, inner) => `<div class="mini" style="position:absolute;left:${xs[i]}px;top:${bt - hs[i] * k}px;width:${ws[i] * k}px;height:${hs[i] * k}px;overflow:hidden"><div class="dev" style="--k:${k};width:${ws[i]}px;height:${hs[i]}px;transform:scale(${k});transform-origin:0 0">${inner}</div></div>`;
+  const lab = i => `<div style="position:absolute;left:${xs[i] - 10}px;width:${ws[i] * k + 20}px;top:${bt + 4}px;text-align:center;font-size:24px;font-weight:bold">${labs[i]}</div>`;
+  const bd = 'calc(1.3px / var(--k)) solid #000';
+  const row = `<div style="height:70px;border-bottom:${bd}"></div>`;
+  const ph5a = `<div style="width:390px;height:844px;border:${bd};display:flex;background:#fff"><div style="width:72px;background:#eee;border-right:${bd}"></div><div style="flex:1"><div style="height:64px;border-bottom:${bd}"></div>${row}${row}${row}</div></div>`;
+  const blk = h => `<div style="height:${h}px;border:${bd};background:#e4e4e4"></div>`;
+  const ph5b = `<div style="width:390px;height:844px;border:${bd};background:#fff"><div style="height:64px;border-bottom:${bd};display:flex;justify-content:space-between;align-items:center;padding:0 12px"><div style="width:44px;height:44px;border:${bd}"></div><div style="width:44px;height:44px;border:${bd}"></div></div><div style="padding:12px;display:flex;flex-direction:column;gap:10px">${blk(150)}${blk(150)}${blk(350)}</div></div>`;
+  const nav = (48 + 190) * k, nav4 = (48 + 48) * k;
+  const i1 = insetBox(base, 40, IY), i2 = insetBox({ ...base, collapsed: true }, 1000, IY);
+  const svg = `<svg style="position:absolute;left:0;top:0" width="1406" height="${IY + i1.h + 50}">${line(0, bt, 40, IY)}${line(nav, bt, 40 + i1.w, IY)}${line(xs[3], bt, 1000, IY)}${line(xs[3] + nav4, bt, 1000 + i2.w, IY)}</svg>`;
+  const rects = `<div style="position:absolute;left:0;top:0;width:${nav}px;height:${bt}px;border:2px dashed #000"></div><div style="position:absolute;left:${xs[3]}px;top:${bt - hs[3] * k}px;width:${nav4}px;height:${hs[3] * k}px;border:2px dashed #000"></div>`;
+  const bb = { actions: ['Action 1', 'Action 2'] };
+  const strip = `<div class="nolbl">${box(0, app({ ...base, bar: bb, devContent: devContent(true) }))}${box(1, app({ ...base, bar: bb, devContent: devContent(false) }))}${box(2, app({ ...base, bar: bb, devContent: devContent(false) }))}${box(3, app({ ...base, bar: bb, collapsed: true, devContent: devContent(false) }))}${box(4, ph5a)}${box(5, ph5b)}</div>`;
+  const body = `<div style="position:relative;width:1406px;height:${IY + i1.h + 50}px">${strip}${labs.map((_, i) => lab(i)).join('')}${svg}${rects}${i1.html}${i2.html}
+    <div class="icap" style="left:40px;top:${IY + i1.h + 6}px">Zoom x1.8 of 1, 2, 3 (expanded)</div>
+    <div class="icap" style="left:1000px;top:${IY + i1.h + 6}px">Zoom of 4 (collapsed)</div>
+    <div class="icap" style="left:560px;top:${IY + 20}px">5a, 5b: separate screens</div></div>`;
+  const r = (a, b, c, d) => `<div class="rrow"><span class="c1">${a}</span><span class="c2">${b}</span><span class="c3">${c}</span><span class="c4">${d}</span></div>`;
+  const table = r('1', '4K desktop, 3840px', '2560px and wider', 'Shell fills the screen. Content: the page decides its own width.') +
+    r('2, 3', '1080p desktop (1920px), tablet landscape (1024px)', '1024 to 2559px', 'Full layout: ribbon, expanded menu, content. Content bar: buttons, extra actions behind More.') +
+    r('4', 'Tablet portrait, 768px', '600 to 1023px', 'Menu collapses to icons. Content bar: fewer buttons fit, the rest behind More.') +
+    r('5a, 5b', 'Phone, 390px', 'under 600px', 'Menu and content are separate screens. Content bar: back + title left, one menu button right.');
+  document.getElementById('responsive-overview').innerHTML = frame('R1', 'Responsive overview: Workers &gt; Worker list', 'Six renderings, one common scale (15.5%). Breakpoints are suggestions.', body, 'wide').replace('</div></section>', '</div>' + table + '</section>');
+})();
+
+/* ---------- phone flow ---------- */
+const PH = (inner, label) => `<div class="pcol"><div class="phone ph">${inner}</div><div class="plbl">${label}</div></div>`;
+const gap = (f, b) => `<div class="gap">${f ? `<div class="gl">${f}</div><div class="arr"></div>` : ''}${b ? `<div class="arr l"></div><div class="gl">${b}</div>` : ''}</div>`;
+// phone content bar: back + page title (left), optional "+" icon button, optional menu button (right)
+const pbar = ({ title = 'Worker list', menu = true, icon = false, on = false } = {}) => `<div class="tb"><span class="tg">&lsaquo;</span><b>${title}</b>${icon ? '<span class="tg">+</span>' : ''}${menu ? `<span class="tg${on ? ' on' : ''}">&#8942;</span>` : ''}</div>`;
+const pcont = () => `<div class="pc"><div class="blk" style="height:150px">content</div><div class="blk" style="height:150px">content</div><div class="blk fill">content</div></div>`;
+const pframe = (id, title, cap, rows, notes) => `<section class="frame wide"><div class="dh"><b>${id}</b> ${title}<div class="cap">${cap}</div></div>${rows.map(r => `<div class="rh">${r[0]}</div><div class="prow">${r[1]}</div>`).join('')}${notes.map(n => `<div class="pn">${n}</div>`).join('')}</section>`;
+const pw = { phone: true };
+
+document.getElementById('phone').innerHTML = pframe('P1', 'Phone flow: ribbon + menu, then content', 'Ribbon is 72px on phone, 48px on desktop.',
+  [['Workers path', PH(app({ ...pw, area: 0 }), '1 Menu: no content bar') + gap('tap item', 'back') + PH(pbar({ title: 'Worker list' }) + pcont(), '2 Content')],
+   ['Settings path', PH(app({ ...pw, area: 's' }), '1 Menu: no content bar') + gap('tap item', 'back') + PH(pbar({ title: 'General' }) + pcont(), '2 Content')]],
+  ['A ribbon icon switches the area. The gear opens Settings.', 'Content bar examples: C6 to C10.']);
+
+/* ---------- content bar examples ---------- */
+const acts5 = ['Action 1', 'Action 2', 'Action 3', 'Action 4', 'Action 5'];
+const cbDesk = (id, title, cap, o) => frame(id, title, cap, scaled(app(o), 852, 300, 1.65), 'wide');
+document.getElementById('content-bar-desktop').innerHTML =
+  cbDesk('C1', 'Desktop 1080p: no actions', 'Title only: this page has no actions.', { ...base, bar: { actions: [] } }) +
+  cbDesk('C2', 'Desktop 1080p: two actions', 'Two actions shown as buttons.', { ...base, bar: { actions: ['Action 1', 'Action 2'] } }) +
+  cbDesk('C3', 'Desktop 1080p: many actions', 'Five actions: three buttons, rest behind More. Click outside closes.', { ...base, bar: { actions: acts5, visible: 3, open: true } }) +
+  cbDesk('C4', 'Desktop 1080p: menu collapsed', 'Same page, menu collapsed: wider bar, all five fit.', { ...base, collapsed: true, bar: { actions: acts5 } });
+document.getElementById('content-bar-tablet').innerHTML =
+  frame('C5', 'Tablet portrait: More', 'Four actions: two fit, rest behind More. Click outside closes.', scaled(app({ ...base, collapsed: true, bar: { actions: ['Action 1', 'Action 2', 'Action 3', 'Action 4'], visible: 2, open: true, wide: true } }), 768, 330, 1.8), 'wide');
+const cph = inner => `<div style="display:flex;justify-content:center"><div class="phone ph" style="height:560px">${inner}</div></div>`;
+const dd3 = '<div class="pdd"><div>Action 1</div><div>Action 2</div><div>Action 3</div></div>';
+document.getElementById('cp').innerHTML = [
+  frame('C6', 'Phone: menu closed', 'Back, page title, one menu button.', cph(pbar() + pcont())),
+  frame('C7', 'Phone: actions dropdown', 'Dropdown under the button. Tap outside closes.', cph(pbar({ on: true }) + pcont() + '<div class="pscrim"></div>' + dd3)),
+  frame('C8', 'Phone: no actions', 'No actions: no menu button.', cph(pbar({ menu: false }) + pcont())),
+  frame('C9', 'Phone: one main action', 'One main action stays visible as a + icon.', cph(pbar({ icon: true }) + pcont())),
+  frame('C10', 'Phone: long title', 'Long title is cut with an ellipsis.', cph(pbar({ title: 'Worker list with a very long page title' }) + pcont())),
+].join('');
+
+// legend line at the bottom of every exported image
+const LEG = 'Icons are placeholders.';
+const legends = { 'states-1': LEG, 'states-2': LEG, 'responsive-overview': LEG,
+  'devices-desktop': LEG, 'devices-1080p': LEG, 'devices-tablet-landscape': LEG, 'devices-tablet-portrait': LEG, 'phone': LEG,
+  'content-bar-desktop': LEG + ' Desktop frames are zoomed.', 'content-bar-tablet': LEG, 'content-bar-phone': LEG + ' Screens are 560px tall.' };
+Object.keys(legends).forEach(id => document.getElementById(id).insertAdjacentHTML('beforeend', `<div class="legend">${legends[id]}</div>`));
+
+// hash selects which section to show (used for PNG rendering)
+const hs = location.hash.slice(1);
+if (hs && document.getElementById(hs)) document.querySelectorAll('.sec').forEach(s => { s.hidden = s.id !== hs; });
+document.documentElement.dataset.h = document.documentElement.scrollHeight;
+// smallest rendered text height in the visible part (all text, and captions/legends/labels separately)
+(function () {
+  let min = 1e9, who = '', minc = 1e9, whoc = '';
+  document.querySelectorAll('body *').forEach(el => {
+    if (!el.offsetParent && el.tagName !== 'BODY') return;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    if (!own) return;
+    const fs = parseFloat(getComputedStyle(el).fontSize);
+    if (!fs) return;
+    const r = el.getBoundingClientRect();
+    const ratio = el.offsetWidth ? r.width / el.offsetWidth : 1;
+    const eff = fs * ratio;
+    if (eff < min) { min = eff; who = el.textContent.trim().slice(0, 24); }
+    if (el.matches('.cap, .icap, .legend, .lbl, .plbl, .hdrline, .pn, .rh') && eff < minc) { minc = eff; whoc = el.textContent.trim().slice(0, 24); }
+  });
+  document.documentElement.dataset.minfs = min.toFixed(1) + ' ' + who;
+  document.documentElement.dataset.mincap = minc.toFixed(1) + ' ' + whoc;
+})();
+</script>
+</body>
+</html>

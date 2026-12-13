@@ -16,24 +16,16 @@
   .dh { padding: 8px 12px; border-bottom: 1px solid #000; font-size: 28px; }
   .dh .cap { font-size: 26px; color: #222; margin-top: 3px; line-height: 1.25; }
   .fb { padding: 8px; }
-  .lbl { font-size: 26px; margin: 8px 0 4px; text-align: center; }
   .legend { font-size: 26px; margin: 2px 4px 0; color: #222; }
-  .hdrline { font-size: 26px; font-weight: bold; margin: 0 4px 12px; }
 
   /* app shell (logical px, scaled up by wrappers) */
   .app { flex: 1; min-height: 0; display: flex; border: 1px solid #000; background: #fff; position: relative; font-size: 14px; }
   .ribbon { width: 48px; flex: none; border-right: 1px solid #000; display: flex; flex-direction: column; align-items: stretch; padding: 8px 0; background: #eee; }
-  .app.labels .ribbon { width: 64px; }
   .logo { margin: 0 auto 8px; width: 36px; height: 36px; border: 1px solid #000; background: #fff; font-size: 14px; display: flex; align-items: center; justify-content: center; }
   .ribbon hr { border: 0; border-top: 1px solid #000; margin: 4px 8px 8px; }
   .ri { position: relative; margin: 2px 6px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 1px solid transparent; }
-  .app.labels .ri { margin: 2px 3px; }
-  .ri small { font-size: 14px; }
   .spacer { flex: 1; }
   .ri.on { background: #bbb; }
-  .app[data-marker=bar] .ri.on { background: none; }
-  .app[data-marker=bar] .ri.on::before { content: ""; position: absolute; left: -6px; top: 0; bottom: 0; width: 3px; background: #000; }
-  .app[data-marker=box] .ri.on { background: none; border: 2px solid #000; }
   .ri.hov { background: #ddd; }
   .tip { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); border: 1px solid #000; background: #fff; padding: 3px 8px; font-size: 14px; white-space: nowrap; z-index: 5; }
   .tip::before { content: ""; position: absolute; left: -7px; top: 50%; margin-top: -6px; border: 6px solid transparent; border-right: 7px solid #000; border-left: 0; }
@@ -46,8 +38,6 @@
   .mi { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #ccc; white-space: nowrap; }
   .menu.col-c .mi { justify-content: center; padding: 8px 0; }
   .mi.on { background: #ddd; }
-  .mf { border-top: 1px solid #000; padding: 6px 8px; display: flex; align-items: center; gap: 8px; }
-  .menu.col-c .mf { justify-content: center; padding: 6px 0; }
   .tg { width: 26px; height: 26px; border: 1px solid #000; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold; flex: none; }
 
   .content { flex: 1; min-width: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; }
@@ -81,16 +71,13 @@
   .dev .row { flex: 5; } .dev .blk.big { flex: 10; }
   .dev .mh { height: calc(44px / var(--k)); }
   .dev .cbar { height: calc(44px / var(--k)); padding: 0 calc(10px / var(--k)); border-bottom-width: calc(1.3px / var(--k)); }
-  .dev .cbar.mwb { padding: 0 10px; }
   .dev .cbi { gap: calc(10px / var(--k)); }
   .dev .ct, .dev .cb, .dev .dd { font-size: calc(24px / var(--k)); }
   .dev .cb { height: calc(32px / var(--k)); padding: 0 calc(10px / var(--k)); border-width: calc(1.3px / var(--k)); }
   .dev .cb.more::after { margin-left: calc(8px / var(--k)); border-width: calc(6px / var(--k)); border-top-width: calc(8px / var(--k)); border-bottom-width: 0; }
   .dev .ca { gap: calc(8px / var(--k)); }
   .nolbl .dev .ct, .nolbl .dev .cb { font-size: 0; }
-  .dev .cbar.mwb .cb { font-size: 0; min-width: calc(60px / var(--k)); }
-  .dev .mw { margin: 0 auto; width: 100%; flex: 1; display: flex; flex-direction: column; gap: 8px; outline: calc(1.3px / var(--k)) dashed #000; outline-offset: calc(6px / var(--k)); }
-  .mini .ribbon, .mini .menu, .mini .logo, .mini .tg, .mini .ri small { font-size: 0; }
+  .mini .ribbon, .mini .menu, .mini .logo, .mini .tg { font-size: 0; }
   .nolbl .dev .blk { font-size: 0; }
   .inset { outline: 2px solid #000; overflow: hidden; background: #fff; position: absolute; }
   .icap { position: absolute; font-size: 26px; white-space: nowrap; }
@@ -127,9 +114,6 @@
   .pdd div { padding: 12px 16px; border-bottom: 1px solid #ccc; }
   .pdd div:last-child { border-bottom: 0; }
   .pscrim { position: absolute; left: 0; right: 0; bottom: 0; top: 0; background: rgba(0, 0, 0, .25); z-index: 2; }
-  .psheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #000; z-index: 4; font-size: 24px; }
-  .psheet .hd { width: 70px; height: 6px; background: #999; margin: 12px auto; }
-  .psheet div.it { padding: 14px 20px; border-top: 1px solid #ccc; }
 
   .rrow { display: flex; gap: 12px; padding: 8px 12px; border-top: 1px solid #000; font-size: 24px; }
   .rrow .c1 { width: 56px; flex: none; font-weight: bold; }
@@ -140,15 +124,18 @@
 </head>
 <body>
 <div class="sec" id="top"><h1>App navigation wireframes</h1>
-<p class="note">Low fidelity: layout only. Base for all frames: ribbon icons only (V-A), collapse toggle in the menu header (V-C), active area shown by grey fill. Variants swap one thing each; say for example "V-B + V-D". Logo is a placeholder box. Areas other than Workers and Settings are neutral placeholders.</p></div>
+<ol class="note" style="padding-left:34px">
+<li>Ribbon on the left: icons only, the area name shows as a tooltip on hover.</li>
+<li>Area menu next to it: collapses to icons with a button next to the area name.</li>
+<li>Content bar on every page: page name left, page actions right, extra actions behind "More".</li>
+<li>Tablet upright (under about 1024px): menu starts collapsed and can be expanded.</li>
+<li>Very wide screens: the shell fills the screen, pages decide their own content width. Phone: menu screen, then content screen.</li>
+</ol>
+<p class="note">Logo is a placeholder box. Areas other than Workers and Settings are neutral placeholders.</p></div>
 
 <div class="sec" id="hd-states"><h2>States</h2></div>
 <div class="sec" id="states-1"><div class="g2" id="s1"></div></div>
 <div class="sec" id="states-2"><div class="g2" id="s2"></div></div>
-<div class="sec" id="hd-variants"><h2>Variants</h2></div>
-<div class="sec" id="variants-ribbon"><div class="g2" id="v1"></div></div>
-<div class="sec" id="variants-collapse"><div class="g2" id="v2"></div></div>
-<div class="sec" id="variants-active"><div class="g2" id="v3"></div></div>
 <div class="sec" id="hd-devices"><h2>Devices</h2><p class="note">Frames are not to the same scale. Each device frame has a magnified inset of its ribbon + menu (dashed box), because the real text is too small at frame scale. Ribbon is 48px and menu 190px (48px collapsed) on every screen.</p></div>
 <div class="sec" id="responsive-overview"></div>
 <div class="sec" id="devices-desktop"></div>
@@ -160,7 +147,7 @@
 <div class="sec" id="hd-cbar"><h2>Content bar</h2><p class="note">The content bar sits at the top of the content column. Desktop and tablet: page title left, page actions right. Phone: back and title left, one menu button right.</p></div>
 <div class="sec" id="content-bar-desktop"></div>
 <div class="sec" id="content-bar-tablet"></div>
-<div class="sec" id="content-bar-phone"><div class="hdrline">Default: C6 + C7. Choose: C7 dropdown or C10 sheet. Optional: C9</div><div class="g2" id="cp"></div></div>
+<div class="sec" id="content-bar-phone"><div class="g2" id="cp"></div></div>
 
 <script>
 const SH = {
@@ -193,26 +180,23 @@ const SETTINGS = { name: 'Settings',
   items: [['General', 'rr'], ['Security', 'dot'], ['Advanced', 'bx'], ['About', 'bar']],
   content: blocks[0] };
 
-// o: area (0-3 or 's'), collapsed, labels, toggle, hide, marker, hover, phone, navOnly, noSel, devContent, W (logical window width), bar {actions, visible, open, wide, mw, title}
+// o: area (0-3 or 's'), collapsed, hover, phone, navOnly, noSel, devContent, W (logical window width), bar {actions, visible, open, wide, title}
 function app(o) {
   const cur = o.area === 's' ? SETTINGS : AREAS[o.area];
-  const col = o.collapsed && !o.hide && !o.phone;
-  const marker = o.marker || 'fill';
+  const col = o.collapsed && !o.phone;
   const tgl = t => `<span class="tg">${t}</span>`;
   const item = (i, a) => {
     const on = o.area === i, hov = o.hover === i;
-    return `<div class="ri${on ? ' on' : ''}${hov ? ' hov' : ''}">${ic(a.icon)}${o.labels ? `<small>${a.name}</small>` : ''}${hov ? `<span class="tip">${a.name}</span>` : ''}</div>`;
+    return `<div class="ri${on ? ' on' : ''}${hov ? ' hov' : ''}">${ic(a.icon)}${hov ? `<span class="tip">${a.name}</span>` : ''}</div>`;
   };
   const gearOn = o.area === 's', gearHov = o.hover === 's';
   const ribbon = `<div class="ribbon"><div class="logo">logo</div><hr>
     ${AREAS.map((a, i) => item(i, a)).join('')}<div class="spacer"></div>
-    <div class="ri${gearOn ? ' on' : ''}${gearHov ? ' hov' : ''}">${gear}${o.labels ? '<small>Settings</small>' : ''}${gearHov ? '<span class="tip">Settings</span>' : ''}</div></div>`;
+    <div class="ri${gearOn ? ' on' : ''}${gearHov ? ' hov' : ''}">${gear}${gearHov ? '<span class="tip">Settings</span>' : ''}</div></div>`;
   const nm = `<span>${cur.name}</span>`;
-  const items = cur.items.map((it, i) => `<div class="mi${i === 0 && !o.noSel ? ' on' : ''}">${ic(it[1])}${col ? '' : `<span>${it[0]}</span>`}${o.phone ? '<em>&rsaquo;</em>' : ''}</div>`).join('');
-  const head = o.phone ? nm : o.toggle === 'foot' ? (col ? '' : nm) : (col ? tgl('&raquo;') : `${nm}${tgl('&laquo;')}`);
-  const foot = o.toggle === 'foot' && !o.phone ? `<div class="mf">${tgl(col ? '&raquo;' : '&laquo;')}${col ? '' : '<span>Collapse</span>'}</div>` : '';
-  const menu = o.hide ? '' : `<div class="menu${col ? ' col-c' : ''}"><div class="mh">${head}</div>${items}<div class="fill"></div>${foot}</div>`;
-  const reopen = o.hide ? `<span class="tg reopen">&raquo;</span>` : '';
+  const items = cur.items.map((it, i) => `<div class="mi${i === 0 && !o.noSel ? ' on' : ''}">${ic(it[1])}${col ? '' : `<span>${it[0]}</span>`}</div>`).join('');
+  const head = o.phone ? nm : (col ? tgl('&raquo;') : `${nm}${tgl('&laquo;')}`);
+  const menu = `<div class="menu${col ? ' col-c' : ''}"><div class="mh">${head}</div>${items}<div class="fill"></div></div>`;
   // content bar: page title (selected menu item) left, page actions right (supplied by the content).
   // Default example everywhere: Action 1 + Action 2; whatever does not fit goes behind "More".
   const bar = o.bar || {};
@@ -221,8 +205,8 @@ function app(o) {
   let vis;
   if (bar.visible !== undefined) vis = bar.visible;
   else if (o.W) {
-    const rw = o.labels ? 64 : 48, mwid = o.hide ? 0 : (col ? 48 : 190);
-    const inner = o.W - rw - mwid - 1 - 16 - 6.6 * title.length - 8 - (o.hide ? 34 : 0);
+    const mwid = col ? 48 : 190;
+    const inner = o.W - 48 - mwid - 1 - 16 - 6.6 * title.length - 8;
     const bw = a => 6.3 * a.length + 14;
     vis = 0;
     for (let n = acts.length; n >= 0; n--) {
@@ -233,18 +217,17 @@ function app(o) {
   const rest = acts.slice(vis);
   const btns = acts.slice(0, vis).map(a => `<span class="cb">${a}</span>`).join('');
   const more = rest.length ? `<span class="mwrap"><span class="cb more">More</span>${bar.open ? `<div class="dd">${rest.map(a => `<div>${a}</div>`).join('')}</div>` : ''}</span>` : '';
-  const cbi = `<div class="cbi"${bar.mw ? ` style="max-width:${bar.mw}px"` : ''}>${reopen}<span class="ct">${title}</span><span class="ca">${btns}${more}</span></div>`;
-  const cbar = `<div class="cbar${bar.wide ? ' wideb' : ''}${bar.mw ? ' mwb' : ''}">${cbi}</div>`;
+  const cbi = `<div class="cbi"><span class="ct">${title}</span><span class="ca">${btns}${more}</span></div>`;
+  const cbar = `<div class="cbar${bar.wide ? ' wideb' : ''}">${cbi}</div>`;
   const body = o.phone || o.navOnly ? '' : `<div class="ccol">${cbar}<div class="content">${o.devContent || cur.content()}</div></div>`;
-  return `<div class="app${o.labels ? ' labels' : ''}" data-marker="${marker}">${ribbon}${menu}${body}</div>`;
+  return `<div class="app">${ribbon}${menu}${body}</div>`;
 }
 
 const frame = (id, title, cap, body, cls = '') => `<section class="frame ${cls}"><div class="dh"><b>${id}</b> ${title}<div class="cap">${cap}</div></div><div class="fb">${body}</div></section>`;
 const scaled = (html, w, h, s, cls = '') => `<div style="width:${w * s}px;height:${h * s}px;overflow:hidden"><div class="${cls}" style="width:${w}px;height:${h}px;transform:scale(${s});transform-origin:0 0;display:flex">${html}</div></div>`;
 const S = 1.65;
 const sapp = (o, W = 412, H = 300) => scaled(app({ ...o, W }), W, H, S);
-const base = { area: 0, toggle: 'head' };
-const pair = o => { const H = o.labels ? 345 : 300; return `<div class="lbl">Expanded</div>${sapp({ ...o, collapsed: false }, 412, H)}<div class="lbl">Collapsed</div>${sapp({ ...o, collapsed: true, hide: !!o.hideWhenCollapsed }, 412, H)}`; };
+const base = { area: 0 };
 
 const ST = [
   frame('S1', 'Area selected, menu expanded', 'Ribbon, area menu, content bar, content.', sapp(base)),
@@ -253,31 +236,15 @@ const ST = [
   frame('S4', 'Settings, menu expanded', 'Gear selected; the menu lists sections.', sapp({ ...base, area: 's' })),
   frame('S5', 'Settings, menu collapsed', 'Same as S4 with icons only.', sapp({ ...base, area: 's', collapsed: true })),
   frame('S6', 'Hover on a ribbon icon', 'Tooltip shows the area name (4th icon).', sapp({ ...base, hover: 3 })),
-  frame('S7', 'Narrow window (~700px)', 'Drawn narrower; menu collapsed by default.', `<div style="display:flex;justify-content:center">${sapp({ ...base, collapsed: true }, 300, 300)}</div>`),
+  frame('S7', 'Narrow window (~700px)', 'Drawn narrower; menu starts collapsed.', `<div style="display:flex;justify-content:center">${sapp({ ...base, collapsed: true }, 300, 300)}</div>`),
 ];
 document.getElementById('s1').innerHTML = ST.slice(0, 4).join('');
 document.getElementById('s2').innerHTML = ST.slice(4).join('');
 
-document.getElementById('v1').innerHTML = [
-  frame('V-A', 'Ribbon: icons only', 'Name shows as a tooltip on hover.', pair({ ...base })),
-  frame('V-B', 'Ribbon: icons with label', 'Wider ribbon (64px), name always visible.', pair({ ...base, labels: true })),
-].join('');
-document.getElementById('v2').innerHTML = [
-  frame('V-C', 'Collapse toggle in menu header', 'Toggle next to the area name.', pair({ ...base, toggle: 'head' })),
-  frame('V-D', 'Collapse toggle at menu bottom', 'Toggle row at the bottom of the menu.', pair({ ...base, toggle: 'foot' })),
-  frame('V-E', 'Collapsed menu disappears', 'No icon strip; a reopen button instead.', pair({ ...base, hideWhenCollapsed: true })),
-].join('');
-document.getElementById('v3').innerHTML = [
-  frame('V-F', 'Active area: bar at the side', 'A bar on the ribbon edge marks the area.', sapp({ ...base, marker: 'bar' })),
-  frame('V-G', 'Active area: outlined box', 'A heavy outline marks the area.', sapp({ ...base, marker: 'box' })),
-].join('');
-
 /* ---------- devices ---------- */
-const devContent = mw => {
-  const cards = mw ? '<div class="blk">content</div><div class="blk">content</div>' : '<div class="blk">content</div><div class="blk">content</div><div class="blk">content</div>';
-  const inner = `<div class="row">${cards}</div><div class="blk big">content</div>`;
-  return mw ? `<div class="mw" style="max-width:${mw}px">${inner}</div>` : inner;
-};
+const devContent = wide => wide
+  ? '<div class="blk big">content: the page decides its own width</div>'
+  : '<div class="row"><div class="blk">content</div><div class="blk">content</div><div class="blk">content</div></div><div class="blk big">content</div>';
 const IS = 1.8, IH = 270;
 const insetBox = (o, x, y) => {
   const navW = 48 + (o.collapsed ? 48 : 190);
@@ -286,22 +253,21 @@ const insetBox = (o, x, y) => {
 };
 const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="1.5" stroke-dasharray="6 4"/>`;
 
-function devFrame(id, title, w, h, k, o, mw, note = 'Frames differ in scale.') {
+function devFrame(id, title, w, h, k, o, wide, note = 'Frames differ in scale.') {
   const menuW = o.collapsed ? 48 : 190, navW = 48 + menuW;
   const devW = w * k, devH = h * k, insX = devW + 80;
   const ins = insetBox(o, insX, 0);
   const H = Math.max(devH, ins.h) + 40, W = insX + Math.max(ins.w, 330);
   const cap = `${w}x${h} px, shown at ${Math.round(k * 100)}%. ${note}`;
-  const bar = { actions: ['Action 1', 'Action 2'], ...(o.bar || {}), ...(mw ? { mw } : {}) };
-  const dev = `<div class="mini" style="position:absolute;left:0;top:0;width:${devW}px;height:${devH}px;overflow:hidden"><div class="dev" style="--k:${k};width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0">${app({ ...o, bar, devContent: devContent(mw) })}</div></div>`;
+  const bar = { actions: ['Action 1', 'Action 2'], ...(o.bar || {}) };
+  const dev = `<div class="mini" style="position:absolute;left:0;top:0;width:${devW}px;height:${devH}px;overflow:hidden"><div class="dev" style="--k:${k};width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0">${app({ ...o, bar, devContent: devContent(wide) })}</div></div>`;
   const rect = `<div style="position:absolute;left:0;top:0;width:${navW * k}px;height:${devH}px;border:2px dashed #000"></div>`;
   const svg = `<svg style="position:absolute;left:0;top:0" width="${W}" height="${H}">${line(navW * k, 0, insX, 0)}${line(navW * k, devH, insX, ins.h)}</svg>`;
   const icap = `<div class="icap" style="left:${insX}px;top:${ins.h + 6}px">Zoom x1.8: ribbon + menu</div>`;
   return frame(id, title, cap, `<div style="position:relative;width:${W}px;height:${H}px">${dev}${rect}${svg}${ins.html}${icap}</div>`, 'wide');
 }
 document.getElementById('devices-desktop').innerHTML =
-  devFrame('D1a', '4K desktop: bar and content full width', 3840, 2160, 0.23, base, 0, 'Bar spans the full width.') +
-  devFrame('D1b', '4K desktop: bar and content max width', 3840, 2160, 0.23, base, 1440, 'Bar and content share the max width.');
+  devFrame('D1', '4K desktop', 3840, 2160, 0.23, base, true, 'Bar and content fill the width.');
 document.getElementById('devices-1080p').innerHTML =
   devFrame('D2a', '1080p desktop, menu expanded', 1920, 1080, 0.46, base) +
   devFrame('D2b', '1080p desktop, menu collapsed', 1920, 1080, 0.46, { ...base, collapsed: true }) +
@@ -311,8 +277,8 @@ document.getElementById('devices-tablet-landscape').innerHTML =
   devFrame('D3b', 'Tablet landscape, menu collapsed', 1024, 768, 0.7, { ...base, collapsed: true }) +
   devFrame('D3c', 'Tablet landscape, Settings selected', 1024, 768, 0.7, { ...base, area: 's' });
 document.getElementById('devices-tablet-portrait').innerHTML =
-  devFrame('D4a', 'Tablet portrait, menu expanded', 768, 1024, 0.6, { ...base, bar: { visible: 0 } }, 0, 'Both actions sit behind More.') +
-  devFrame('D4b', 'Tablet portrait, collapsed (default)', 768, 1024, 0.6, { ...base, collapsed: true }) +
+  devFrame('D4a', 'Tablet portrait, menu expanded', 768, 1024, 0.6, { ...base, bar: { visible: 0 } }, false, 'Both actions sit behind More.') +
+  devFrame('D4b', 'Tablet portrait, menu collapsed at start', 768, 1024, 0.6, { ...base, collapsed: true }) +
   devFrame('D4c', 'Tablet portrait, Settings selected', 768, 1024, 0.6, { ...base, area: 's', collapsed: true });
 
 /* ---------- R1 responsive overview ---------- */
@@ -333,13 +299,13 @@ document.getElementById('devices-tablet-portrait').innerHTML =
   const svg = `<svg style="position:absolute;left:0;top:0" width="1406" height="${IY + i1.h + 50}">${line(0, bt, 40, IY)}${line(nav, bt, 40 + i1.w, IY)}${line(xs[3], bt, 1000, IY)}${line(xs[3] + nav4, bt, 1000 + i2.w, IY)}</svg>`;
   const rects = `<div style="position:absolute;left:0;top:0;width:${nav}px;height:${bt}px;border:2px dashed #000"></div><div style="position:absolute;left:${xs[3]}px;top:${bt - hs[3] * k}px;width:${nav4}px;height:${hs[3] * k}px;border:2px dashed #000"></div>`;
   const bb = { actions: ['Action 1', 'Action 2'] };
-  const strip = `<div class="nolbl">${box(0, app({ ...base, bar: { ...bb, mw: 1440 }, devContent: devContent(1440) }))}${box(1, app({ ...base, bar: bb, devContent: devContent(0) }))}${box(2, app({ ...base, bar: bb, devContent: devContent(0) }))}${box(3, app({ ...base, bar: { ...bb, visible: 0 }, collapsed: true, devContent: devContent(0) }))}${box(4, ph5a)}${box(5, ph5b)}</div>`;
+  const strip = `<div class="nolbl">${box(0, app({ ...base, bar: bb, devContent: devContent(true) }))}${box(1, app({ ...base, bar: bb, devContent: devContent(false) }))}${box(2, app({ ...base, bar: bb, devContent: devContent(false) }))}${box(3, app({ ...base, bar: bb, collapsed: true, devContent: devContent(false) }))}${box(4, ph5a)}${box(5, ph5b)}</div>`;
   const body = `<div style="position:relative;width:1406px;height:${IY + i1.h + 50}px">${strip}${labs.map((_, i) => lab(i)).join('')}${svg}${rects}${i1.html}${i2.html}
     <div class="icap" style="left:40px;top:${IY + i1.h + 6}px">Zoom x1.8 of 1, 2, 3 (expanded)</div>
     <div class="icap" style="left:1000px;top:${IY + i1.h + 6}px">Zoom of 4 (collapsed)</div>
     <div class="icap" style="left:560px;top:${IY + 20}px">5a, 5b: separate screens</div></div>`;
   const r = (a, b, c, d) => `<div class="rrow"><span class="c1">${a}</span><span class="c2">${b}</span><span class="c3">${c}</span><span class="c4">${d}</span></div>`;
-  const table = r('1', '4K desktop, 3840px', '2560px and wider', 'Content gets a max width, centred. Content bar: same max width, buttons.') +
+  const table = r('1', '4K desktop, 3840px', '2560px and wider', 'Shell fills the screen. Content: the page decides its own width.') +
     r('2, 3', '1080p desktop (1920px), tablet landscape (1024px)', '1024 to 2559px', 'Full layout: ribbon, expanded menu, content. Content bar: buttons, extra actions behind More.') +
     r('4', 'Tablet portrait, 768px', '600 to 1023px', 'Menu collapses to icons. Content bar: fewer buttons fit, the rest behind More.') +
     r('5a, 5b', 'Phone, 390px', 'under 600px', 'Menu and content are separate screens. Content bar: back + title left, one menu button right.');
@@ -353,16 +319,16 @@ const gap = (f, b) => `<div class="gap">${f ? `<div class="gl">${f}</div><div cl
 const pbar = ({ title = 'Worker list', menu = true, icon = false, on = false } = {}) => `<div class="tb"><span class="tg">&lsaquo;</span><b>${title}</b>${icon ? '<span class="tg">+</span>' : ''}${menu ? `<span class="tg${on ? ' on' : ''}">&#8942;</span>` : ''}</div>`;
 const pcont = () => `<div class="pc"><div class="blk" style="height:150px">content</div><div class="blk" style="height:150px">content</div><div class="blk fill">content</div></div>`;
 const pframe = (id, title, cap, rows, notes) => `<section class="frame wide"><div class="dh"><b>${id}</b> ${title}<div class="cap">${cap}</div></div>${rows.map(r => `<div class="rh">${r[0]}</div><div class="prow">${r[1]}</div>`).join('')}${notes.map(n => `<div class="pn">${n}</div>`).join('')}</section>`;
-const pw = { phone: true, toggle: 'head' };
+const pw = { phone: true };
 
-document.getElementById('phone').innerHTML = pframe('P-A', 'Phone flow: ribbon + menu, then content (chosen)', 'Ribbon is 72px on phone, 48px on desktop.',
+document.getElementById('phone').innerHTML = pframe('P1', 'Phone flow: ribbon + menu, then content', 'Ribbon is 72px on phone, 48px on desktop.',
   [['Workers path', PH(app({ ...pw, area: 0 }), '1 Menu: no content bar') + gap('tap item', 'back') + PH(pbar({ title: 'Worker list' }) + pcont(), '2 Content')],
    ['Settings path', PH(app({ ...pw, area: 's' }), '1 Menu: no content bar') + gap('tap item', 'back') + PH(pbar({ title: 'General' }) + pcont(), '2 Content')]],
-  ['A ribbon icon switches the area. The gear opens Settings.', 'Content bar examples: C6 to C11.']);
+  ['A ribbon icon switches the area. The gear opens Settings.', 'Content bar examples: C6 to C10.']);
 
 /* ---------- content bar examples ---------- */
 const acts5 = ['Action 1', 'Action 2', 'Action 3', 'Action 4', 'Action 5'];
-const cbDesk = (id, title, cap, o) => frame(id, title, cap, scaled(app(o), 852, 260, 1.65), 'wide');
+const cbDesk = (id, title, cap, o) => frame(id, title, cap, scaled(app(o), 852, 300, 1.65), 'wide');
 document.getElementById('content-bar-desktop').innerHTML =
   cbDesk('C1', 'Desktop 1080p: no actions', 'Title only: this page has no actions.', { ...base, bar: { actions: [] } }) +
   cbDesk('C2', 'Desktop 1080p: two actions', 'Two actions shown as buttons.', { ...base, bar: { actions: ['Action 1', 'Action 2'] } }) +
@@ -374,16 +340,15 @@ const cph = inner => `<div style="display:flex;justify-content:center"><div clas
 const dd3 = '<div class="pdd"><div>Action 1</div><div>Action 2</div><div>Action 3</div></div>';
 document.getElementById('cp').innerHTML = [
   frame('C6', 'Phone: menu closed', 'Back, page title, one menu button.', cph(pbar() + pcont())),
-  frame('C7', 'Variant: dropdown', 'Dropdown under the button. Tap outside closes.', cph(pbar({ on: true }) + pcont() + '<div class="pscrim"></div>' + dd3)),
+  frame('C7', 'Phone: actions dropdown', 'Dropdown under the button. Tap outside closes.', cph(pbar({ on: true }) + pcont() + '<div class="pscrim"></div>' + dd3)),
   frame('C8', 'Phone: no actions', 'No actions: no menu button.', cph(pbar({ menu: false }) + pcont())),
-  frame('C9', 'Variant: + icon and dropdown', 'One main action stays visible as a + icon.', cph(pbar({ icon: true }) + pcont())),
-  frame('C10', 'Variant: bottom sheet', 'Tap outside or Cancel closes.', cph(pbar({ on: true }) + pcont() + '<div class="pscrim"></div><div class="psheet"><div class="hd"></div><div class="it">Action 1</div><div class="it">Action 2</div><div class="it">Action 3</div><div class="it">Cancel</div></div>')),
-  frame('C11', 'Phone: long title', 'Long title is cut with an ellipsis.', cph(pbar({ title: 'Worker list with a very long page title' }) + pcont())),
+  frame('C9', 'Phone: one main action', 'One main action stays visible as a + icon.', cph(pbar({ icon: true }) + pcont())),
+  frame('C10', 'Phone: long title', 'Long title is cut with an ellipsis.', cph(pbar({ title: 'Worker list with a very long page title' }) + pcont())),
 ].join('');
 
 // legend line at the bottom of every exported image
 const LEG = 'Icons are placeholders.';
-const legends = { 'states-1': LEG, 'states-2': LEG, 'variants-ribbon': LEG, 'variants-collapse': LEG, 'variants-active': LEG, 'responsive-overview': LEG,
+const legends = { 'states-1': LEG, 'states-2': LEG, 'responsive-overview': LEG,
   'devices-desktop': LEG, 'devices-1080p': LEG, 'devices-tablet-landscape': LEG, 'devices-tablet-portrait': LEG, 'phone': LEG,
   'content-bar-desktop': LEG + ' Desktop frames are zoomed.', 'content-bar-tablet': LEG, 'content-bar-phone': LEG + ' Screens are 560px tall.' };
 Object.keys(legends).forEach(id => document.getElementById(id).insertAdjacentHTML('beforeend', `<div class="legend">${legends[id]}</div>`));
